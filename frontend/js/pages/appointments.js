@@ -144,15 +144,20 @@ function renderEmergencyRequests() {
       const appointment = ctxRef.data.appointments.find((entry) =>
         entry.appointmentId === request.appointmentId || entry.emergencyRequestId === request.requestId,
       );
+      const queueEntry = (ctxRef.data.queueEntries || []).find((entry) => entry.emergencyRequestId === request.requestId);
       const slot = ctxRef.data.slots.find((entry) => entry.slotId === (appointment?.slotId || request.slotId));
       const doctor = doctorOf({ doctorId: request.doctorId });
       const date = appointment?.date || slot?.date;
       const start = appointment?.startTime || slot?.emergencyBufferStartTime || slot?.consultationEndTime;
       const end = appointment?.endTime || slot?.emergencyBufferEndTime || slot?.endTime;
       const message = request.status === 'pending_approval'
-        ? 'Your emergency request has been submitted. It is waiting for receptionist approval. Your appointment is not confirmed yet.'
-        : ['Approved', 'In Progress', 'Completed'].includes(request.status)
-          ? 'Your emergency appointment has been approved and confirmed successfully!'
+        ? 'Your emergency request has been submitted and is waiting for receptionist verification. Your appointment is not confirmed yet.'
+        : request.status === 'Approved'
+          ? 'Your emergency request has been approved and the assigned emergency slot is confirmed.'
+          : request.status === 'In Progress'
+            ? 'Your emergency consultation is in progress.'
+            : request.status === 'Completed'
+              ? 'Your emergency consultation is complete.'
           : request.status === 'rejected'
             ? 'Your emergency appointment request was not approved. Please contact reception for assistance.'
             : request.legacyDecision
@@ -163,6 +168,7 @@ function renderEmergencyRequests() {
           <strong>${escapeHtml(doctor.name)}</strong>${statusBadge(request.status)}
         </div>
         ${date && start && end ? `<div class="small mt-1">${formatLongDate(date)} · ${formatTime(start)}–${formatTime(end)}</div>` : ''}
+        ${queueEntry?.queueNumber ? `<div class="small mt-1">Queue number: #${escapeHtml(queueEntry.queueNumber)}</div>` : ''}
         <div class="small text-muted mt-1">${escapeHtml(request.reason)}</div>
         <p class="mb-0 mt-2">${escapeHtml(message)}</p>
       </div>`;

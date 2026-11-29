@@ -4,7 +4,7 @@ import { renderDayStrip } from '../ui/components.js';
 import { listSlots, addSlot, removeSlot } from '../logic/slotService.js';
 import { completeAppointment, startConsultation } from '../logic/bookingService.js';
 import { listEmergencyRequests, updateEmergencyCase } from '../logic/emergencyService.js';
-import { doctorQueueEntries } from '../logic/receptionService.js';
+import { doctorQueueEntries, updateDoctorQueueStatus } from '../logic/receptionService.js';
 import { validateSlotInput, hasErrors } from '../logic/validators.js';
 import { toISODate, addDays, parseISODate, formatLongDate, formatTime, timeToMinutes, minutesToTime, toDateTime } from '../logic/dateUtils.js';
 import { staggerIn, popIn, countUp, leave, shake } from '../ui/motion.js';
@@ -90,7 +90,11 @@ function renderAppointments(animate) {
   }
   host.innerHTML = `<ol class="timeline">${appts.map((a) => {
     const p = ctxRef.data.patients.find((x) => x.patientId === a.patientId) || { name: 'Unknown', phone: '' };
+    const queueEntry = (ctxRef.data.queueEntries || []).find((entry) => entry.appointmentId === a.appointmentId);
     const started = toDateTime(a.date, a.startTime) <= new Date();
+    const startedAt = a.consultationStartedAt
+      ? ` · Started ${new Date(a.consultationStartedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+      : '';
     return `<li class="timeline-item is-${a.status}" data-id="${a.appointmentId}">
       <div class="timeline-time">${formatTime(a.startTime)}<small>${formatTime(a.blockEndTime || a.endTime)}</small></div>
       <div class="timeline-body">
@@ -98,9 +102,9 @@ function renderAppointments(animate) {
           <div class="d-flex align-items-center gap-2 min-w-0">${avatar(p, 'avatar-sm')}<div class="min-w-0"><div class="fw-bold text-truncate">${escapeHtml(p.name)}</div><div class="small text-muted"><i class="bi bi-telephone me-1" aria-hidden="true"></i>${escapeHtml(p.phone)}</div></div></div>
           ${statusBadge(a.status)}
         </div>
-        <p class="small mb-2 mt-2"><i class="bi bi-chat-left-text text-turq me-1" aria-hidden="true"></i>${escapeHtml(a.reason)} <span class="text-muted">· Consultation: ${escapeHtml(a.consultationStatus || a.status)}</span></p>
+        <p class="small mb-2 mt-2"><i class="bi bi-chat-left-text text-turq me-1" aria-hidden="true"></i>${escapeHtml(a.reason)} <span class="text-muted">· Consultation: ${escapeHtml(a.consultationStatus || a.status)}${queueEntry?.queueNumber ? ` · Queue #${escapeHtml(queueEntry.queueNumber)}` : ''}${startedAt}</span></p>
         <a class="btn btn-sm btn-outline-primary me-2" href="patient-record.html?patient=${encodeURIComponent(a.patientId)}&amp;appointment=${encodeURIComponent(a.appointmentId)}"><i class="bi bi-file-medical" aria-hidden="true"></i>Details &amp; clinical record</a>
-        ${a.status === 'Booked' && a.consultationStatus !== 'InProgress' ? `<button class="btn btn-sm btn-soft me-2" data-start="${a.appointmentId}"><i class="bi bi-play-fill" aria-hidden="true"></i>Start consultation</button>` : ''}
+        ${a.status === 'Booked' && !['InProgress', 'In Progress'].includes(a.consultationStatus) ? `<button class="btn btn-sm btn-soft me-2" data-start="${a.appointmentId}"><i class="bi bi-play-fill" aria-hidden="true"></i>Start consultation</button>` : ''}
         ${a.status === 'Booked' ? `<button class="btn btn-sm ${started ? 'btn-primary' : 'btn-soft'}" data-complete="${a.appointmentId}"><i class="bi bi-check2-all" aria-hidden="true"></i>Mark completed</button>` : ''}
       </div></li>`;
   }).join('')}</ol>`;
@@ -109,17 +113,30 @@ function renderAppointments(animate) {
 
 function renderDoctorQueues() {
   const entries = doctorQueueEntries(ctxRef.data, me().doctorId);
+  const requestQueueIds = new Set((ctxRef.data.emergencyRequests || [])
+    .filter((request) => request.doctorId === me().doctorId)
+    .map((request) => request.requestId));
   const normal = entries.filter((entry) => entry.entryType === 'WalkIn');
-  const emergencies = entries.filter((entry) => entry.entryType === 'EmergencyWalkIn');
+  const emergencies = entries.filter((entry) => entry.entryType === 'EmergencyWalkIn' && !requestQueueIds.has(entry.emergencyRequestId));
   const renderEntry = (entry, emergency = false) => {
     const patient = ctxRef.data.patients.find((record) => record.patientId === entry.patientId);
+    const appointment = entry.appointmentId && ctxRef.data.appointments.find((record) => record.appointmentId === entry.appointmentId);
+    const slot = entry.emergencySlotId && ctxRef.data.slots.find((record) => record.slotId === entry.emergencySlotId);
+    const encounterId = entry.emergencyRequestId || entry.queueId;
+    const timing = appointment
+      ? `${formatLongDate(appointment.date)} · ${formatTime(appointment.startTime)}–${formatTime(appointment.endTime)}`
+      : slot ? `${formatLongDate(slot.date)} · ${formatTime(slot.emergencyBufferStartTime)}–${formatTime(slot.emergencyBufferEndTime)}`
+        : `Arrived ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
     return `<article class="border rounded-4 p-3 mb-2">
       <div class="d-flex flex-wrap justify-content-between gap-2">
         <strong>${entry.queueNumber ? `#${entry.queueNumber} · ` : ''}${escapeHtml(patient?.name || 'Unknown patient')}</strong>
         <span>${emergency ? '<span class="badge text-bg-danger me-1">EMERGENCY</span>' : ''}${statusBadge(entry.status)}</span>
       </div>
-      <div class="small text-muted">Arrived ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div>
-      <a class="btn btn-sm btn-primary mt-2" href="patient-record.html?patient=${encodeURIComponent(entry.patientId)}&amp;encounterId=${encodeURIComponent(entry.queueId)}">Open ${emergency ? 'emergency' : 'walk-in'} record</a>
+      <div class="small text-muted">${escapeHtml(patient?.phone || '')} · ${timing}</div>
+      <div class="d-flex flex-wrap gap-2 mt-2">
+        <a class="btn btn-sm btn-primary" href="patient-record.html?patient=${encodeURIComponent(entry.patientId)}&amp;encounterId=${encodeURIComponent(encounterId)}">Open ${emergency ? 'emergency' : 'walk-in'} record</a>
+        ${entry.status === 'Waiting' ? `<button type="button" class="btn btn-sm btn-outline-primary" data-start-queue="${escapeHtml(entry.queueId)}">Start consultation</button>` : ''}
+      </div>
     </article>`;
   };
   $('#doctorWalkInQueue').innerHTML = normal.length
@@ -158,14 +175,18 @@ function renderEmergencyRequests() {
   host.innerHTML = requests.map((request) => {
     const patient = ctxRef.data.patients.find((entry) => entry.patientId === request.patientId);
     const slot = request.slotId && ctxRef.data.slots.find((entry) => entry.slotId === request.slotId);
+    const queueEntry = (ctxRef.data.queueEntries || []).find((entry) => entry.emergencyRequestId === request.requestId);
+    const appointment = ctxRef.data.appointments.find((entry) => entry.emergencyRequestId === request.requestId);
     const hasRecord = (ctxRef.data.consultations || []).some((record) =>
       record.encounterId === request.requestId && record.patientId === request.patientId && record.doctorId === request.doctorId,
     );
     return `<article class="border rounded-4 p-3 mb-2" data-emergency="${request.requestId}">
       <div class="d-flex flex-wrap justify-content-between gap-2"><strong><span class="badge text-bg-danger me-1">EMERGENCY</span>${escapeHtml(patient?.name || 'Unknown patient')}</strong>${statusBadge(request.status)}</div>
+      <div class="small text-muted">${escapeHtml(patient?.phone || '')}${queueEntry?.queueNumber ? ` · Queue #${escapeHtml(queueEntry.queueNumber)}` : ''}</div>
       <p class="small mb-2 mt-2">${escapeHtml(request.reason)}</p>
-      ${slot ? `<p class="small text-muted mb-2">Buffer assigned: ${formatLongDate(slot.date)}, ${formatTime(slot.emergencyBufferStartTime)}–${formatTime(slot.emergencyBufferEndTime)}</p>` : ''}
+      ${appointment ? `<p class="small text-muted mb-2">Assigned emergency slot: ${formatLongDate(appointment.date)}, ${formatTime(appointment.startTime)}–${formatTime(appointment.endTime)}</p>` : slot ? `<p class="small text-muted mb-2">Requested buffer: ${formatLongDate(slot.date)}, ${formatTime(slot.emergencyBufferStartTime)}–${formatTime(slot.emergencyBufferEndTime)}</p>` : ''}
       <a class="btn btn-sm btn-primary me-2" href="patient-record.html?patient=${encodeURIComponent(request.patientId)}&amp;encounterId=${encodeURIComponent(request.requestId)}">Open emergency patient record</a>
+      ${request.status === 'Approved' ? `<button type="button" class="btn btn-sm btn-outline-primary" data-start-emergency="${escapeHtml(request.requestId)}">Start emergency consultation</button>` : ''}
       ${request.status === 'In Progress' && hasRecord ? `<button type="button" class="btn btn-sm btn-outline-success" data-complete-emergency="${escapeHtml(request.requestId)}">Complete emergency case</button>` : ''}
     </article>`;
   }).join('');
@@ -204,6 +225,14 @@ function bindEvents() {
   $('#dayStrip').addEventListener('click', (e) => { const c = e.target.closest('[data-date]'); if (c) setDate(c.dataset.date); });
   $('#datePicker').addEventListener('change', (e) => { if (e.target.value) setDate(e.target.value); });
   $('#emergencyRequests').addEventListener('click', (e) => {
+    const start = e.target.closest('[data-start-emergency]');
+    if (start) {
+      const result = updateEmergencyCase({ requestId: start.dataset.startEmergency, status: 'In Progress', actor: ctxRef.session });
+      if (!result.ok) toast(result.message, 'danger');
+      else toast('Emergency consultation started.', 'success');
+      ctxRef.refresh();
+      return;
+    }
     const complete = e.target.closest('[data-complete-emergency]');
     if (complete) {
       const result = updateEmergencyCase({ requestId: complete.dataset.completeEmergency, status: 'Completed', actor: ctxRef.session });
@@ -211,6 +240,22 @@ function bindEvents() {
       else toast('Emergency case completed.', 'success');
       ctxRef.refresh();
     }
+  });
+  $('#doctorWalkInQueue').addEventListener('click', (e) => {
+    const start = e.target.closest('[data-start-queue]');
+    if (!start) return;
+    const result = updateDoctorQueueStatus({ queueId: start.dataset.startQueue, status: 'Consulting', actor: ctxRef.session });
+    if (!result.ok) toast(result.message, 'danger');
+    else toast('Consultation started.', 'success');
+    ctxRef.refresh();
+  });
+  $('#doctorEmergencyWalkIns').addEventListener('click', (e) => {
+    const start = e.target.closest('[data-start-queue]');
+    if (!start) return;
+    const result = updateDoctorQueueStatus({ queueId: start.dataset.startQueue, status: 'Consulting', actor: ctxRef.session });
+    if (!result.ok) toast(result.message, 'danger');
+    else toast('Emergency consultation started.', 'success');
+    ctxRef.refresh();
   });
 
   $('#dayAppointments').addEventListener('click', async (e) => {

@@ -28,7 +28,10 @@ const AVATAR_GRADIENTS = [
 export function avatar(person, cls = '') {
   const id = person.doctorId || person.patientId || person.name;
   const idx = [...id].reduce((s, c) => s + c.charCodeAt(0), 0) % AVATAR_GRADIENTS.length;
-  return `<span class="avatar ${cls}" style="background:${AVATAR_GRADIENTS[idx]}" aria-hidden="true">${escapeHtml(initials(person.name))}</span>`;
+  const photo = person.photoUrl
+    ? `<img class="avatar-photo" src="${escapeHtml(person.photoUrl)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
+    : '';
+  return `<span class="avatar ${cls}" style="background:${AVATAR_GRADIENTS[idx]}" aria-hidden="true">${photo}${escapeHtml(initials(person.name))}</span>`;
 }
 
 const STATUS_ICON = {
@@ -50,7 +53,7 @@ export function statusBadge(status) {
     : status === 'rejected'
       ? 'Rejected'
     : String(status).replace(/[^a-zA-Z0-9_-]+/g, '-');
-  const label = status === 'pending_approval' ? 'Pending approval' :
+  const label = status === 'pending_approval' ? 'Pending Verification' :
     status === 'rejected' ? 'Rejected' : status;
   return `<span class="status-badge status-${escapeHtml(key)}"><i class="bi ${STATUS_ICON[status] || 'bi-dot'}" aria-hidden="true"></i>${escapeHtml(label)}</span>`;
 }

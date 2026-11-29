@@ -1,6 +1,6 @@
 // Versioned LocalStorage persistence. DOM-free: tests inject a memory backend.
-import { buildSampleData, DATA_VERSION } from './sampleData.js';
-import { minutesToTime, timeToMinutes } from './dateUtils.js';
+import { buildSampleData, DATA_VERSION, SAMPLE_DOCTOR_PHOTOS } from './sampleData.js';
+import { minutesToTime, timeToMinutes, toISODate } from './dateUtils.js';
 
 export const DATA_KEY = 'clinicbook.data';
 export { DATA_VERSION };
@@ -162,6 +162,52 @@ function migrateData(data) {
         request.status = 'pending_approval';
       } else if (request.status === 'Rejected') {
         request.status = 'rejected';
+      }
+    });
+  }
+  if (version < 7) {
+    data.doctors.forEach((doctor) => {
+      if (SAMPLE_DOCTOR_PHOTOS[doctor.doctorId]) doctor.photoUrl ||= SAMPLE_DOCTOR_PHOTOS[doctor.doctorId];
+    });
+    data.emergencyRequests.forEach((request) => {
+      if (!['Approved', 'In Progress', 'Completed'].includes(request.status)) return;
+      const appointment = data.appointments.find((entry) =>
+        entry.emergencyRequestId === request.requestId || entry.appointmentId === request.appointmentId,
+      );
+      if (!appointment) return;
+      const status = request.status === 'In Progress' ? 'Consulting' :
+        request.status === 'Completed' ? 'Completed' : 'Waiting';
+      const createdAt = appointment.createdAt || request.approvedAt || request.createdAt || new Date().toISOString();
+      let queueEntry = data.queueEntries.find((entry) =>
+        entry.emergencyRequestId === request.requestId || entry.appointmentId === appointment.appointmentId,
+      );
+      if (!queueEntry) {
+        queueEntry = {
+          queueId: newId('q'),
+          patientId: request.patientId,
+          doctorId: request.doctorId,
+          appointmentId: appointment.appointmentId,
+          entryType: 'EmergencyWalkIn',
+          status,
+          queueNumber: null,
+          createdAt,
+          checkedInAt: appointment.checkedInAt || createdAt,
+          statusHistory: [],
+        };
+        data.queueEntries.push(queueEntry);
+      }
+      queueEntry.emergencyRequestId = request.requestId;
+      queueEntry.emergencySlotId ||= request.slotId;
+      queueEntry.entryType = 'EmergencyWalkIn';
+      queueEntry.status = status;
+      queueEntry.queueNumber ??= data.queueEntries.filter((entry) =>
+        entry !== queueEntry && toISODate(new Date(entry.createdAt)) === toISODate(new Date(queueEntry.createdAt)),
+      ).length + 1;
+      if (status === 'Consulting') queueEntry.consultationStartedAt ||= request.startedAt || request.approvedAt || createdAt;
+      if (status === 'Completed') queueEntry.completedAt ||= request.completedAt || appointment.completedAt || createdAt;
+      queueEntry.statusHistory ||= [];
+      if (!queueEntry.statusHistory.length) {
+        queueEntry.statusHistory.push({ status, at: queueEntry.updatedAt || createdAt, actorRole: 'migration' });
       }
     });
   }

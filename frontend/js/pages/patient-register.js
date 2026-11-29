@@ -1,11 +1,13 @@
 import { initPage, $, escapeHtml, showFieldErrors, clearFieldErrors, toast } from '../ui/common.js';
 import { setSession } from '../ui/session.js';
 import { registerPatient } from '../logic/patientService.js';
+import { HOME_PAGE } from '../logic/roleGuard.js';
 import { createPatientHandoff, handoffFileContents } from '../logic/qrHandoffService.js';
 import { makeQrDataUrl } from '../logic/qrCode.js';
 
 const handoffMode = new URLSearchParams(window.location.search).get('handoff') === '1';
 let formValues = null;
+let submitting = false;
 
 function valuesFromForm() {
   return {
@@ -38,7 +40,10 @@ function saveHandoffFile() {
 
 function onSubmit(event) {
   event.preventDefault();
+  if (submitting) return;
+  submitting = true;
   const form = event.currentTarget;
+  const button = $('#registerPatientButton');
   $('#registrationAlert').innerHTML = '';
   clearFieldErrors(form);
   const input = valuesFromForm();
@@ -47,12 +52,13 @@ function onSubmit(event) {
     const result = createPatientHandoff(input);
     if (!result.ok) {
       showRegistrationErrors(form, result);
+      submitting = false;
       return;
     }
     formValues = { payload: result.payload };
     $('#handoffPayloadText').value = result.payload;
     $('#handoffResult').classList.remove('d-none');
-    $('#registerPatientButton').disabled = true;
+    button.disabled = true;
     if (result.qrReady) {
       try {
         $('#handoffQrImage').src = makeQrDataUrl(result.payload);
@@ -72,12 +78,17 @@ function onSubmit(event) {
   const result = registerPatient(input);
   if (!result.ok) {
     showRegistrationErrors(form, result);
+    submitting = false;
     return;
   }
-  setSession(result.session);
+  if (!setSession(result.session)) {
+    $('#registrationAlert').innerHTML = '<div class="alert alert-danger" role="alert">Your profile was saved, but this browser could not create your sign-in session. Please enable session storage and sign in with your registered mobile or email.</div>';
+    submitting = false;
+    return;
+  }
   $('#registrationAlert').innerHTML = '<div class="alert alert-success" role="status">Your profile was created in this browser. Opening the patient area…</div>';
-  $('#registerPatientButton').disabled = true;
-  setTimeout(() => { window.location.href = 'doctors.html'; }, 800);
+  button.disabled = true;
+  setTimeout(() => { window.location.href = HOME_PAGE.patient; }, 800);
 }
 
 initPage({

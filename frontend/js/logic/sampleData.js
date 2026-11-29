@@ -2,18 +2,26 @@
 // past, today, full, empty, cancelled and overlapping scenarios.
 import { toISODate, addDays, startOfDay, timeToMinutes, minutesToTime, toDateTime } from './dateUtils.js';
 
-export const DATA_VERSION = 6;
+export const DATA_VERSION = 7;
+export const SAMPLE_DOCTOR_PHOTOS = {
+  d1: 'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&w=256&h=256&q=80',
+  d2: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&w=256&h=256&q=80',
+  d3: 'https://images.unsplash.com/photo-1594824476967-48c8b964273f?auto=format&fit=crop&w=256&h=256&q=80',
+  d4: 'https://images.unsplash.com/photo-1582750433449-648ed127bb54?auto=format&fit=crop&w=256&h=256&q=80',
+  d5: 'https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?auto=format&fit=crop&w=256&h=256&q=80',
+  d6: 'https://images.unsplash.com/photo-1622902046580-2b47f47f5471?auto=format&fit=crop&w=256&h=256&q=80',
+};
 
 export function buildSampleData(now = new Date()) {
   const today = startOfDay(now);
 
   const doctors = [
-    { doctorId: 'd1', staffId: 'DOC-101', name: 'Dr. Ananya Rao', specialty: 'General Physician', experience: 12, room: 'Room 101', status: 'active', bio: 'Everyday care, annual check-ups and long-term condition reviews.', qualification: 'MBBS, MD (General Medicine)', expertise: ['Preventive care', 'Diabetes management'], conditionsTreated: ['Fever', 'Hypertension', 'Diabetes'], consultationFee: 600, consultationMode: 'In-person · 15 minutes' },
-    { doctorId: 'd2', staffId: 'DOC-204', name: 'Dr. Marcus Chen', specialty: 'Cardiologist', experience: 15, room: 'Room 204', status: 'active', bio: 'Heart health, blood pressure management and ECG follow-ups.', qualification: 'MBBS, DM (Cardiology)', expertise: ['ECG review', 'Heart health'], conditionsTreated: ['Hypertension', 'Palpitations', 'Chest discomfort'], consultationFee: 900, consultationMode: 'In-person · 15 minutes' },
-    { doctorId: 'd3', staffId: 'DOC-112', name: 'Dr. Sofia Alvarez', specialty: 'Dermatologist', experience: 8, room: 'Room 112', status: 'active', bio: 'Skin, hair and nail concerns for all ages.', qualification: 'MBBS, MD (Dermatology)', expertise: ['Clinical dermatology', 'Skin care'], conditionsTreated: ['Acne', 'Eczema', 'Rashes'], consultationFee: 700, consultationMode: 'In-person · 15 minutes' },
-    { doctorId: 'd4', staffId: 'DOC-007', name: 'Dr. Kwame Mensah', specialty: 'Pediatrician', experience: 10, room: 'Room 007', status: 'active', bio: 'Child wellness visits, vaccinations and growth checks.', qualification: 'MBBS, MD (Pediatrics)', expertise: ['Child wellness', 'Vaccinations'], conditionsTreated: ['Common infections', 'Growth concerns'], consultationFee: 650, consultationMode: 'In-person · 15 minutes' },
-    { doctorId: 'd5', staffId: 'DOC-310', name: 'Dr. Priya Nair', specialty: 'Orthopedic Surgeon', experience: 14, room: 'Room 310', status: 'active', bio: 'Joint pain, sports injuries and bone health.', qualification: 'MBBS, MS (Orthopaedics)', expertise: ['Sports injuries', 'Joint care'], conditionsTreated: ['Knee pain', 'Sprains', 'Joint stiffness'], consultationFee: 800, consultationMode: 'In-person · 15 minutes' },
-    { doctorId: 'd6', staffId: 'DOC-215', name: "Dr. Liam O'Connor", specialty: 'ENT Specialist', experience: 9, room: 'Room 215', status: 'on-leave', bio: 'Ear, nose and throat care. Currently on leave.', qualification: 'MBBS, MS (ENT)', expertise: ['Ear and sinus care'], conditionsTreated: ['Sinus pain', 'Ear infection'], consultationFee: 700, consultationMode: 'In-person · 15 minutes' },
+    { doctorId: 'd1', staffId: 'DOC-101', name: 'Dr. Ananya Rao', specialty: 'General Physician', experience: 12, room: 'Room 101', status: 'active', photoUrl: SAMPLE_DOCTOR_PHOTOS.d1, bio: 'Everyday care, annual check-ups and long-term condition reviews.', qualification: 'MBBS, MD (General Medicine)', expertise: ['Preventive care', 'Diabetes management'], conditionsTreated: ['Fever', 'Hypertension', 'Diabetes'], consultationFee: 600, consultationMode: 'In-person · 15 minutes' },
+    { doctorId: 'd2', staffId: 'DOC-204', name: 'Dr. Marcus Chen', specialty: 'Cardiologist', experience: 15, room: 'Room 204', status: 'active', photoUrl: SAMPLE_DOCTOR_PHOTOS.d2, bio: 'Heart health, blood pressure management and ECG follow-ups.', qualification: 'MBBS, DM (Cardiology)', expertise: ['ECG review', 'Heart health'], conditionsTreated: ['Hypertension', 'Palpitations', 'Chest discomfort'], consultationFee: 900, consultationMode: 'In-person · 15 minutes' },
+    { doctorId: 'd3', staffId: 'DOC-112', name: 'Dr. Sofia Alvarez', specialty: 'Dermatologist', experience: 8, room: 'Room 112', status: 'active', photoUrl: SAMPLE_DOCTOR_PHOTOS.d3, bio: 'Skin, hair and nail concerns for all ages.', qualification: 'MBBS, MD (Dermatology)', expertise: ['Clinical dermatology', 'Skin care'], conditionsTreated: ['Acne', 'Eczema', 'Rashes'], consultationFee: 700, consultationMode: 'In-person · 15 minutes' },
+    { doctorId: 'd4', staffId: 'DOC-007', name: 'Dr. Kwame Mensah', specialty: 'Pediatrician', experience: 10, room: 'Room 007', status: 'active', photoUrl: SAMPLE_DOCTOR_PHOTOS.d4, bio: 'Child wellness visits, vaccinations and growth checks.', qualification: 'MBBS, MD (Pediatrics)', expertise: ['Child wellness', 'Vaccinations'], conditionsTreated: ['Common infections', 'Growth concerns'], consultationFee: 650, consultationMode: 'In-person · 15 minutes' },
+    { doctorId: 'd5', staffId: 'DOC-310', name: 'Dr. Priya Nair', specialty: 'Orthopedic Surgeon', experience: 14, room: 'Room 310', status: 'active', photoUrl: SAMPLE_DOCTOR_PHOTOS.d5, bio: 'Joint pain, sports injuries and bone health.', qualification: 'MBBS, MS (Orthopaedics)', expertise: ['Sports injuries', 'Joint care'], conditionsTreated: ['Knee pain', 'Sprains', 'Joint stiffness'], consultationFee: 800, consultationMode: 'In-person · 15 minutes' },
+    { doctorId: 'd6', staffId: 'DOC-215', name: "Dr. Liam O'Connor", specialty: 'ENT Specialist', experience: 9, room: 'Room 215', status: 'on-leave', photoUrl: SAMPLE_DOCTOR_PHOTOS.d6, bio: 'Ear, nose and throat care. Currently on leave.', qualification: 'MBBS, MS (ENT)', expertise: ['Ear and sinus care'], conditionsTreated: ['Sinus pain', 'Ear infection'], consultationFee: 700, consultationMode: 'In-person · 15 minutes' },
   ];
 
   const patients = [

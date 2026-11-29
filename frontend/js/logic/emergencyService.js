@@ -3,6 +3,7 @@ import { can } from './roleGuard.js';
 import { validateReason, hasErrors } from './validators.js';
 import { isEmergencyBufferAvailable } from './slotService.js';
 import { rangesOverlap, toDateTime } from './dateUtils.js';
+import { makeQueueEntry, nextQueueNumber } from './receptionService.js';
 
 const bufferRange = (slot) => ({
   start: toDateTime(slot.date, slot.emergencyBufferStartTime || slot.consultationEndTime).getTime(),
@@ -28,9 +29,9 @@ export function requestEmergency({ patientId, doctorId, slotId, reason, actor },
     if (!patient) return fail('PATIENT_NOT_FOUND', 'Patient not found.');
     if (!doctor || doctor.status !== 'active') return fail('DOCTOR_UNAVAILABLE', 'That doctor is not available for emergency requests.');
     const pending = (data.emergencyRequests || []).find((request) =>
-      request.patientId === patientId && request.status === 'pending_approval',
+      request.patientId === patientId && ['pending_approval', 'Approved', 'In Progress'].includes(request.status),
     );
-    if (pending) return fail('REQUEST_ALREADY_PENDING', 'You already have a pending emergency request.', { request: pending });
+    if (pending) return fail('REQUEST_ALREADY_PENDING', 'You already have an active emergency request.', { request: pending });
     const slot = data.slots.find((entry) => entry.slotId === slotId && entry.doctorId === doctorId);
     if (!slot || !chooseBuffer(data, { patientId, doctorId }, doctorId, slotId, now)) {
       return fail('BUFFER_UNAVAILABLE', 'Choose an available future emergency time for this doctor.');
@@ -127,6 +128,18 @@ export function approveEmergencyRequest({ requestId, actor }, now = new Date()) 
       completedAt: null,
     };
     data.appointments.push(appointment);
+    data.queueEntries ||= [];
+    const queueEntry = makeQueueEntry({
+      patientId: request.patientId,
+      doctorId: request.doctorId,
+      appointmentId: appointment.appointmentId,
+      now,
+      entryType: 'EmergencyWalkIn',
+      queueNumber: nextQueueNumber(data, now),
+    });
+    queueEntry.emergencyRequestId = requestId;
+    queueEntry.emergencySlotId = slot.slotId;
+    data.queueEntries.push(queueEntry);
 
     request.status = 'Approved';
     request.approvedAt = now.toISOString();
@@ -135,7 +148,7 @@ export function approveEmergencyRequest({ requestId, actor }, now = new Date()) 
     request.decidedById = actor.receptionistId;
     request.statusHistory ||= [];
     request.statusHistory.push({ status: 'Approved', at: now.toISOString(), actorRole: actor.role, actorId: actor.receptionistId, doctorId: request.doctorId, slotId: slot.slotId, appointmentId: appointment.appointmentId });
-    return ok({ request, appointment, slot, doctor: assignedDoctor, patient, buffer: { startTime, endTime } });
+    return ok({ request, appointment, queueEntry, slot, doctor: assignedDoctor, patient, buffer: { startTime, endTime } });
   });
 }
 
@@ -173,16 +186,38 @@ export function updateEmergencyCase({ requestId, status, actor }, now = new Date
     request.status = status;
     request.statusHistory ||= [];
     request.statusHistory.push({ status, at: now.toISOString(), actorRole: actor.role, actorId: actor.doctorId });
+    const appointment = (data.appointments || []).find((entry) => entry.emergencyRequestId === requestId);
+    const queueEntry = (data.queueEntries || []).find((entry) => entry.emergencyRequestId === requestId);
+    if (status === 'In Progress') {
+      request.startedAt = now.toISOString();
+      if (appointment) {
+        appointment.consultationStatus = 'In Progress';
+        appointment.consultationStartedAt = now.toISOString();
+      }
+      if (queueEntry) {
+        queueEntry.status = 'Consulting';
+        queueEntry.consultationStartedAt = now.toISOString();
+        queueEntry.updatedAt = now.toISOString();
+        queueEntry.statusHistory ||= [];
+        queueEntry.statusHistory.push({ status: 'Consulting', at: now.toISOString(), actorRole: actor.role, actorId: actor.doctorId });
+      }
+    }
     request.completedAt = status === 'Completed' ? now.toISOString() : request.completedAt || null;
     if (status === 'Completed') {
-      const appointment = (data.appointments || []).find((entry) => entry.emergencyRequestId === requestId);
       if (appointment?.status === 'Booked') {
         appointment.status = 'Completed';
         appointment.consultationStatus = 'Completed';
         appointment.completedAt = now.toISOString();
       }
+      if (queueEntry) {
+        queueEntry.status = 'Completed';
+        queueEntry.completedAt = now.toISOString();
+        queueEntry.updatedAt = now.toISOString();
+        queueEntry.statusHistory ||= [];
+        queueEntry.statusHistory.push({ status: 'Completed', at: now.toISOString(), actorRole: actor.role, actorId: actor.doctorId });
+      }
     }
-    return ok({ request });
+    return ok({ request, appointment, queueEntry });
   });
 }
 

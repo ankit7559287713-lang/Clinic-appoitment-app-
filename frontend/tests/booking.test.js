@@ -15,11 +15,13 @@ import { createPatientHandoff, handoffFileContents, importPatientHandoff, parseP
 import {
   addWalkInToQueue,
   checkInAppointmentByQr,
+  doctorQueueEntries,
   parseAppointmentQrPayload,
   patientDetails,
   registerWalkIn,
   searchPatients,
   updateQueueStatus,
+  updateDoctorQueueStatus,
   validateAppointmentQr,
 } from '../js/logic/receptionService.js';
 import { matchesSpecialty, doctorProfileHref } from '../js/logic/doctorDirectory.js';
@@ -144,6 +146,31 @@ test('patients can register themselves and duplicate phone or email is rejected'
   assert.equal(registerPatient({ ...input, phone: '9876502002' }, NOW).code, 'PATIENT_EXISTS');
 });
 
+test('new patient registration can immediately persist its returned patient session', () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const values = new Map();
+  try {
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      configurable: true,
+      value: {
+        getItem: (key) => values.get(key) || null,
+        setItem: (key, value) => values.set(key, String(value)),
+        removeItem: (key) => values.delete(key),
+      },
+    });
+    const result = registerPatient({
+      name: 'Session Test Patient', phone: '9876502088', email: '',
+      age: 30, gender: 'Female', address: '12 Sample Road',
+    }, NOW);
+    assert.equal(result.ok, true);
+    assert.equal(setSession(result.session), true);
+    assert.deepEqual(getSession(), { role: 'patient', patientId: result.patient.patientId });
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'sessionStorage', original);
+    else delete globalThis.sessionStorage;
+  }
+});
+
 test('receptionists manage doctor accounts and inactive doctors cannot sign in', () => {
   const details = {
     staffId: 'DOC-900', name: 'Dr. Mira Shah', specialty: 'General Physician',
@@ -204,6 +231,7 @@ test('new sample data contains Indian-format demo mobiles and no rating/review d
   assert.equal(Object.hasOwn(data, 'reviews'), false);
   assert.ok(data.slots.every((slot) => timeToMinutes(slot.endTime) - timeToMinutes(slot.startTime) === 30));
   assert.ok(data.doctors.every((entry) => entry.qualification && entry.expertise && entry.conditionsTreated));
+  assert.ok(data.doctors.every((entry) => entry.photoUrl));
 });
 
 test('patient can request emergency care without creating an appointment', () => {
@@ -235,6 +263,12 @@ test('receptionist approval creates one confirmed appointment and then exposes t
   assert.equal(accepted.buffer.startTime, slot.emergencyBufferStartTime);
   assert.equal(loadData(NOW).appointments.length, appointmentCount + 1);
   assert.equal(accepted.request.status, 'Approved');
+  assert.equal(accepted.queueEntry.entryType, 'EmergencyWalkIn');
+  assert.equal(accepted.queueEntry.queueNumber, 1);
+  assert.equal(requestEmergency({
+    patientId: 'p6', doctorId: 'd1', slotId: slot.slotId,
+    reason: 'Duplicate active request', actor: patient('p6'),
+  }, NOW).code, 'REQUEST_ALREADY_PENDING');
   assert.equal(accepted.appointment.emergencyRequestId, request.requestId);
   assert.equal(accepted.appointment.patientId, 'p6');
   assert.equal(accepted.appointment.date, slot.date);
@@ -244,14 +278,20 @@ test('receptionist approval creates one confirmed appointment and then exposes t
     entry.patientId === 'p6' && entry.emergencyRequestId === request.requestId && entry.status === 'Booked',
   ), true);
   assert.equal(listEmergencyRequests(loadData(NOW), { doctorId: 'd1' }).some((entry) => entry.requestId === request.requestId), true);
+  assert.equal(doctorQueueEntries(loadData(NOW), 'd1').some((entry) => entry.emergencyRequestId === request.requestId), true);
   assert.equal(patientChart(loadData(NOW), 'p6', doctor('d1')).ok, true);
 
+  assert.equal(updateEmergencyCase({ requestId: request.requestId, status: 'In Progress', actor: doctor('d1') }, NOW).ok, true);
+  assert.equal(updateEmergencyCase({ requestId: request.requestId, status: 'In Progress', actor: doctor('d1') }, NOW).code, 'INVALID_STATUS');
+  assert.equal(loadData(NOW).appointments.find((entry) => entry.emergencyRequestId === request.requestId).consultationStatus, 'In Progress');
+  assert.equal(loadData(NOW).queueEntries.find((entry) => entry.emergencyRequestId === request.requestId).status, 'Consulting');
   const consultation = saveClinicalRecord({
     encounterId: request.requestId, actor: doctor('d1'), notes: 'Emergency assessment recorded.',
   }, NOW);
   assert.equal(consultation.ok, true);
   assert.equal(loadData(NOW).emergencyRequests.find((entry) => entry.requestId === request.requestId).status, 'In Progress');
   assert.equal(updateEmergencyCase({ requestId: request.requestId, status: 'Completed', actor: doctor('d1') }, NOW).ok, true);
+  assert.equal(loadData(NOW).queueEntries.find((entry) => entry.emergencyRequestId === request.requestId).status, 'Completed');
   assert.equal(patientClinicalRecords(loadData(NOW), 'p6', patient('p6')).records[0].consultation.notes, 'Emergency assessment recorded.');
 
   const secondSlot = emergencyBuffers(loadData(NOW), 'd1', NOW).find((candidate) => candidate.slotId !== slot.slotId);
@@ -281,6 +321,9 @@ test('patient handoff payload imports demographics once and rejects duplicates a
   const imported = importPatientHandoff({ payload: handoff.payload, actor: receptionist }, NOW);
   assert.equal(imported.ok, true);
   assert.equal(imported.patient.phone, '9876502001');
+  const queued = addWalkInToQueue({ patientId: imported.patient.patientId, doctorId: 'd1', actor: receptionist }, NOW);
+  assert.equal(queued.ok, true);
+  assert.equal(queued.queueEntry.queueNumber, 1);
   assert.equal(importPatientHandoff({ payload: handoff.payload, actor: receptionist }, NOW).code, 'HANDOFF_ALREADY_IMPORTED');
   const duplicate = createPatientHandoff({
     name: 'Other Patient', phone: '9876501001', email: 'other@example.in',
@@ -342,10 +385,15 @@ test('doctor completion updates checked-in queue history', () => {
     payload: `clinicbook:appointment:${appointment.appointmentId}`,
     actor: receptionist,
   }, NOW).ok, true);
-  assert.equal(completeAppointment({ appointmentId: appointment.appointmentId, actor: doctor('d1') }, NOW).ok, true);
   const queueEntry = loadData(NOW).queueEntries.find((entry) => entry.appointmentId === appointment.appointmentId);
-  assert.equal(queueEntry.status, 'Completed');
-  assert.equal(queueEntry.statusHistory.at(-1).status, 'Completed');
+  assert.ok(queueEntry.queueNumber);
+  assert.equal(startConsultation({ appointmentId: appointment.appointmentId, actor: doctor('d1') }, NOW).ok, true);
+  assert.equal(loadData(NOW).appointments.find((entry) => entry.appointmentId === appointment.appointmentId).consultationStatus, 'In Progress');
+  assert.equal(loadData(NOW).queueEntries.find((entry) => entry.appointmentId === appointment.appointmentId).status, 'Consulting');
+  assert.equal(completeAppointment({ appointmentId: appointment.appointmentId, actor: doctor('d1') }, NOW).ok, true);
+  const completedEntry = loadData(NOW).queueEntries.find((entry) => entry.appointmentId === appointment.appointmentId);
+  assert.equal(completedEntry.status, 'Completed');
+  assert.equal(completedEntry.statusHistory.at(-1).status, 'Completed');
 });
 
 test('walk-in registration, duplicate protection, search, details, and queue status updates work', () => {
@@ -358,6 +406,32 @@ test('walk-in registration, duplicate protection, search, details, and queue sta
   assert.equal(updateQueueStatus({ queueId: created.queueEntry.queueId, status: 'Consulting', actor: receptionist }, NOW).ok, true);
   assert.equal(updateQueueStatus({ queueId: created.queueEntry.queueId, status: 'Completed', actor: receptionist }, NOW).ok, true);
   assert.equal(addWalkInToQueue({ patientId: created.patient.patientId, actor: receptionist }, NOW).code, 'ALREADY_IN_QUEUE');
+});
+
+test('full receptionist walk-in registration persists demographics and immediately queues the patient', () => {
+  const created = registerWalkIn({
+    name: 'Sana Patel',
+    phone: '9876502099',
+    email: 'sana@example.in',
+    age: '33',
+    gender: 'Female',
+    address: '18 Sample Street',
+    doctorId: 'd2',
+    actor: receptionist,
+  }, NOW);
+  assert.equal(created.ok, true);
+  assert.deepEqual(
+    { age: created.patient.age, gender: created.patient.gender, address: created.patient.address },
+    { age: 33, gender: 'Female', address: '18 Sample Street' },
+  );
+  assert.equal(created.queueEntry.doctorId, 'd2');
+  assert.equal(created.queueEntry.entryType, 'WalkIn');
+  assert.equal(created.queueEntry.queueNumber, 1);
+  assert.equal(loadData(NOW).queueEntries.some((entry) => entry.queueId === created.queueEntry.queueId), true);
+  assert.equal(registerWalkIn({
+    name: 'Duplicate Sana', phone: '9876502099', age: '33', gender: 'Female',
+    address: '18 Sample Street', doctorId: 'd2', actor: receptionist,
+  }, NOW).code, 'PATIENT_EXISTS');
 });
 
 test('appointment QR payload validation checks identity, same-day status, and duplicate check-in', () => {
@@ -401,6 +475,32 @@ test('versioned migration preserves existing appointments and cancellation histo
   assert.equal(JSON.parse(backend.getItem(DATA_KEY)).version, DATA_VERSION);
 });
 
+test('version 6 sample doctor profiles migrate to photo URLs', () => {
+  const legacy = buildSampleData(NOW);
+  legacy.version = 6;
+  legacy.doctors.forEach((entry) => { delete entry.photoUrl; });
+  const slot = legacy.slots.find((entry) => entry.doctorId === 'd1' && entry.date === day(1));
+  legacy.emergencyRequests.push({
+    requestId: 'em-migration-test', patientId: 'p1', doctorId: 'd1',
+    slotId: slot.slotId, appointmentId: 'a-migration-test',
+    status: 'Approved', reason: 'Migration test', createdAt: NOW.toISOString(),
+    approvedAt: NOW.toISOString(),
+  });
+  legacy.appointments.push({
+    appointmentId: 'a-migration-test', emergencyRequestId: 'em-migration-test',
+    patientId: 'p1', doctorId: 'd1', slotId: slot.slotId, date: slot.date,
+    startTime: slot.emergencyBufferStartTime, endTime: slot.emergencyBufferEndTime,
+    status: 'Booked', createdAt: NOW.toISOString(),
+  });
+  backend.setItem(DATA_KEY, JSON.stringify(legacy));
+  const migrated = loadData(NOW);
+  assert.equal(migrated.version, DATA_VERSION);
+  assert.ok(migrated.doctors.every((entry) => /^https:\/\/images\.unsplash\.com\//.test(entry.photoUrl)));
+  assert.equal(migrated.queueEntries[0].emergencyRequestId, 'em-migration-test');
+  assert.equal(migrated.queueEntries[0].status, 'Waiting');
+  assert.equal(migrated.queueEntries[0].queueNumber, 1);
+});
+
 test('patient and doctor pages no longer render ratings or review forms', async () => {
   const [appointments, booking, doctors, directoryPage, profilePage] = await Promise.all([
     readFile(new URL('../appointments.html', import.meta.url), 'utf8'),
@@ -412,6 +512,15 @@ test('patient and doctor pages no longer render ratings or review forms', async 
   assert.doesNotMatch(appointments, /reviewModal|starInput|reviewForm/);
   assert.doesNotMatch(booking, /reviewForAppointment|addReview|doctorRating/);
   assert.doesNotMatch(doctors + directoryPage + profilePage, /ratingInline|doctorRating|reviewsTitle|Patient reviews/);
+});
+
+test('dynamic emergency and handoff actions are delegated from persistent page containers', async () => {
+  const [bookingPage, receptionistPage] = await Promise.all([
+    readFile(new URL('../js/pages/book.js', import.meta.url), 'utf8'),
+    readFile(new URL('../js/pages/receptionist.js', import.meta.url), 'utf8'),
+  ]);
+  assert.match(bookingPage, /#doctorProfile'\)\.addEventListener\('click'/);
+  assert.match(receptionistPage, /#handoffPreview'\)\.addEventListener\('click'/);
 });
 
 test('sample appointments have no duplicate active booking per slot', () => {

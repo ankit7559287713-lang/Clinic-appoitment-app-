@@ -1,6 +1,6 @@
 import { transact, ok, fail, newId } from './storage.js';
 import { can } from './roleGuard.js';
-import { validatePatient, hasErrors } from './validators.js';
+import { validatePatient, validatePatientRegistration, hasErrors } from './validators.js';
 import { toDateTime, toISODate } from './dateUtils.js';
 import { findPatientDuplicate, normalizeEmail, normalizePhone } from './patientService.js';
 import { isEmergencyBufferAvailable } from './slotService.js';
@@ -32,7 +32,7 @@ export function patientDetails(data, patientId, actor) {
   });
 }
 
-function makeQueueEntry({ patientId, doctorId = null, appointmentId = null, referralDoctorId = null, referralReason = '', now, entryType, queueNumber = null }) {
+export function makeQueueEntry({ patientId, doctorId = null, appointmentId = null, referralDoctorId = null, referralReason = '', now, entryType, queueNumber = null }) {
   return {
     queueId: newId('q'),
     patientId,
@@ -49,10 +49,10 @@ function makeQueueEntry({ patientId, doctorId = null, appointmentId = null, refe
   };
 }
 
-function nextQueueNumber(data, now) {
+export function nextQueueNumber(data, now) {
   const date = toISODate(now);
   return (data.queueEntries || []).filter((entry) =>
-    toISODate(new Date(entry.createdAt)) === date && entry.entryType !== 'ScheduledCheckIn',
+    toISODate(new Date(entry.createdAt)) === date,
   ).length + 1;
 }
 
@@ -118,9 +118,12 @@ export function assignEmergencyWalkIn({ patientId, doctorId, slotId, actor }, no
   });
 }
 
-export function registerWalkIn({ name, phone, email = '', doctorId = null, referralDoctorId = null, referralReason = '', actor }, now = new Date()) {
+export function registerWalkIn({ name, phone, email = '', age = null, gender = '', address = '', doctorId = null, referralDoctorId = null, referralReason = '', actor }, now = new Date()) {
   if (!can(actor, 'registerPatient')) return fail('UNAUTHORIZED', 'Only receptionists can register walk-ins.');
-  const errors = validatePatient({ name, phone, email });
+  const hasDemographics = age !== null || gender || address;
+  const errors = hasDemographics
+    ? validatePatientRegistration({ name, phone, email, age, gender, address })
+    : validatePatient({ name, phone, email });
   if (hasErrors(errors)) return fail('INVALID_INPUT', 'Please correct the patient details.', { errors });
   return transact((data) => {
     const duplicate = findPatientDuplicate(data, { phone, email });
@@ -133,9 +136,9 @@ export function registerWalkIn({ name, phone, email = '', doctorId = null, refer
       name: name.trim(),
       phone: normalizePhone(phone),
       email: normalizeEmail(email),
-      age: null,
-      gender: '',
-      address: '',
+      age: hasDemographics ? Number(age) : null,
+      gender: String(gender).trim(),
+      address: String(address).trim(),
     };
     data.patients.push(patient);
     data.queueEntries ||= [];
@@ -154,12 +157,15 @@ export function updateQueueStatus({ queueId, status, actor }, now = new Date()) 
     if (queueEntry.status === 'Completed' || queueEntry.status === 'Cancelled') {
       return fail('INVALID_STATUS', 'Completed or cancelled queue entries cannot be reopened.');
     }
+    if (queueEntry.status === status) return fail('INVALID_STATUS', `This queue entry is already ${status.toLowerCase()}.`);
     if (status === 'Completed' && queueEntry.appointmentId) {
       const appointment = data.appointments.find((entry) => entry.appointmentId === queueEntry.appointmentId);
       if (appointment?.status !== 'Completed') return fail('INVALID_STATUS', 'The assigned doctor must complete this scheduled appointment first.');
     }
     queueEntry.status = status;
     queueEntry.updatedAt = now.toISOString();
+    if (status === 'Consulting') queueEntry.consultationStartedAt = now.toISOString();
+    if (status === 'Completed') queueEntry.completedAt = now.toISOString();
     queueEntry.statusHistory ||= [];
     queueEntry.statusHistory.push({ status, at: now.toISOString(), actorRole: actor.role, actorId: actor.receptionistId });
     return ok({ queueEntry });
@@ -178,11 +184,14 @@ export function updateDoctorQueueStatus({ queueId, status, actor }, now = new Da
     if (queueEntry.status === 'Completed' || queueEntry.status === 'Cancelled') {
       return fail('INVALID_STATUS', 'Completed or cancelled queue entries cannot be reopened.');
     }
+    if (queueEntry.status === status) return fail('INVALID_STATUS', `This queue entry is already ${status.toLowerCase()}.`);
     if (status === 'Completed' && !(data.consultations || []).some((record) => record.encounterId === queueId && record.patientId === queueEntry.patientId)) {
       return fail('CLINICAL_RECORD_REQUIRED', 'Save the consultation record before completing this walk-in.');
     }
     queueEntry.status = status;
     queueEntry.updatedAt = now.toISOString();
+    if (status === 'Consulting') queueEntry.consultationStartedAt = now.toISOString();
+    if (status === 'Completed') queueEntry.completedAt = now.toISOString();
     queueEntry.statusHistory ||= [];
     queueEntry.statusHistory.push({ status, at: now.toISOString(), actorRole: actor.role, actorId: actor.doctorId });
     return ok({ queueEntry });
@@ -258,6 +267,7 @@ export function checkInAppointmentByQr({ payload, actor }, now = new Date()) {
       appointmentId,
       now,
       entryType: 'ScheduledCheckIn',
+      queueNumber: nextQueueNumber(data, now),
     });
     data.queueEntries.push(queueEntry);
     return ok({ appointment, queueEntry });

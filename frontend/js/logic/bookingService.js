@@ -120,8 +120,8 @@ export function startConsultation({ appointmentId, actor }, now = new Date()) {
     if (!appt) return fail('APPOINTMENT_NOT_FOUND', 'Appointment not found.');
     if (!can(actor, 'startConsultation', { appointment: appt })) return fail('UNAUTHORIZED', MESSAGES.UNAUTHORIZED);
     if (appt.status !== 'Booked') return fail('INVALID_STATUS', 'Only booked appointments can be started.');
-    if (appt.consultationStatus === 'InProgress') return fail('INVALID_STATUS', 'This consultation is already in progress.');
-    appt.consultationStatus = 'InProgress';
+    if (['InProgress', 'In Progress'].includes(appt.consultationStatus)) return fail('INVALID_STATUS', 'This consultation is already in progress.');
+    appt.consultationStatus = 'In Progress';
     appt.consultationStartedAt = now.toISOString();
     const queueEntry = (data.queueEntries || []).find((entry) => entry.appointmentId === appointmentId && entry.status === 'Waiting');
     if (queueEntry) {

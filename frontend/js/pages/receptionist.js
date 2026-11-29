@@ -1,4 +1,4 @@
-import { initPage, $, $$, escapeHtml, statusBadge, toast, confirmDialog, emptyState } from '../ui/common.js';
+import { initPage, $, $$, escapeHtml, statusBadge, toast, confirmDialog, emptyState, clearFieldErrors, showFieldErrors } from '../ui/common.js';
 import { bookAppointment, cancelAppointment } from '../logic/bookingService.js';
 import { isSlotBooked } from '../logic/slotService.js';
 import { isPastSlot, formatDate, formatTime, toISODate } from '../logic/dateUtils.js';
@@ -7,7 +7,7 @@ import {
   addWalkInToQueue,
   assignEmergencyWalkIn,
   checkInAppointmentByQr,
-  doctorQueueEntries,
+  registerWalkIn,
   searchPatients,
   updateQueueStatus,
 } from '../logic/receptionService.js';
@@ -34,7 +34,7 @@ function renderSelectors() {
   }
   const doctorOptions = ctxRef.data.doctors.filter((doctor) => doctor.status === 'active')
     .map((doctor) => `<option value="${escapeHtml(doctor.doctorId)}">${escapeHtml(doctor.name)} · ${escapeHtml(doctor.specialty)}</option>`).join('');
-  ['doctorId', 'walkinDoctor', 'referralDoctor'].forEach((id) => {
+  ['doctorId', 'walkinDoctor', 'referralDoctor', 'registerWalkinDoctor'].forEach((id) => {
     const select = $(`#${id}`);
     const first = id === 'referralDoctor' ? '<option value="">No referral</option>' : id === 'walkinDoctor' ? '<option value="">Not assigned</option>' : '<option value="">Select doctor</option>';
     if (select.options.length !== ctxRef.data.doctors.filter((doctor) => doctor.status === 'active').length + 1) {
@@ -56,12 +56,16 @@ function renderStats() {
   const queue = queueToday();
   const stats = [
     ['Scheduled today', ctxRef.data.appointments.filter((appointment) => appointment.date === todayISO() && appointment.status === 'Booked').length],
-    ['Waiting', queue.filter((entry) => entry.status === 'Waiting' && entry.entryType === 'WalkIn').length],
-    ['Currently consulting', queue.filter((entry) => entry.status === 'Consulting' && entry.entryType === 'WalkIn').length],
-    ['Completed today', queue.filter((entry) => entry.status === 'Completed' && entry.entryType === 'WalkIn').length],
+    ['Waiting', queue.filter((entry) => entry.status === 'Waiting').length],
+    ['Currently consulting', queue.filter((entry) => entry.status === 'Consulting').length],
+    ['Completed today', queue.filter((entry) => entry.status === 'Completed').length],
     ['Emergency pending', listEmergencyRequests(ctxRef.data).filter((request) => request.status === 'pending_approval').length],
   ];
   $('#deskStats').innerHTML = stats.map(([label, count]) => `<div class="col-6 col-lg"><div class="card p-3 h-100"><div class="small text-muted">${label}</div><div class="h4 mb-0">${count}</div></div></div>`).join('');
+  const pendingCount = listEmergencyRequests(ctxRef.data).filter((request) => request.status === 'pending_approval').length;
+  const badge = $('#pendingEmergencyBadge');
+  badge.textContent = `${pendingCount} pending`;
+  badge.classList.toggle('d-none', pendingCount === 0);
 }
 
 function renderEmergencyAlerts() {
@@ -79,7 +83,7 @@ function renderEmergencyAlerts() {
     const start = slot && (slot.emergencyBufferStartTime || slot.consultationEndTime);
     const end = slot && (slot.emergencyBufferEndTime || slot.endTime);
     return `<article class="border rounded-4 p-3 mb-2">
-      <div class="d-flex flex-wrap justify-content-between gap-2"><strong>${escapeHtml(patient?.name || 'Unknown patient')}</strong>${statusBadge(request.legacyDecision ? `Legacy ${request.legacyStatus}` : request.status)}</div>
+      <div class="d-flex flex-wrap justify-content-between gap-2"><strong><a href="patient-record.html?patient=${encodeURIComponent(request.patientId)}" class="link-body-emphasis">${escapeHtml(patient?.name || 'Unknown patient')}</a></strong>${statusBadge(request.legacyDecision ? `Legacy ${request.legacyStatus}` : request.status)}</div>
       <div class="small text-muted mt-1">${patient?.phone ? `Phone: ${escapeHtml(patient.phone)}` : ''}${patient?.email ? `${patient?.phone ? ' · ' : ''}Email: ${escapeHtml(patient.email)}` : ''}</div>
       <p class="small mb-1 mt-2">${escapeHtml(request.reason)} · <span class="text-muted">${new Date(request.createdAt).toLocaleString()}</span></p>
       <p class="small ${pending ? 'fw-semibold text-danger' : 'text-muted'} mb-2">Requested doctor: ${escapeHtml(doctor?.name || 'Doctor not assigned')}${slot ? ` · ${pending ? 'Requested time' : 'Appointment'}: ${formatDate(slot.date)} · ${formatTime(start)}–${formatTime(end)}` : ''}</p>
@@ -113,12 +117,16 @@ function queueCard(entry) {
   const patient = patientOf(entry);
   const doctor = entry.doctorId ? doctorOf({ doctorId: entry.doctorId }) : null;
   const appointment = entry.appointmentId && ctxRef.data.appointments.find((item) => item.appointmentId === entry.appointmentId);
+  const emergencySlot = entry.emergencySlotId && ctxRef.data.slots.find((item) => item.slotId === entry.emergencySlotId);
   const details = appointment ? `${formatTime(appointment.startTime)} · ${formatDate(appointment.date)}` : `Walk-in · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  const consultingSince = entry.consultationStartedAt
+    ? ` · Consulting since ${new Date(entry.consultationStartedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+    : '';
   return `<article class="border rounded-4 p-3 mb-2">
-    <div class="d-flex justify-content-between gap-2"><strong>${entry.queueNumber ? `#${entry.queueNumber} · ` : ''}${escapeHtml(patient.name)}</strong>
+    <div class="d-flex justify-content-between gap-2"><strong>${entry.queueNumber ? `#${entry.queueNumber} · ` : ''}<a href="patient-record.html?patient=${encodeURIComponent(entry.patientId)}" class="link-body-emphasis">${escapeHtml(patient.name)}</a></strong>
       <span class="d-flex gap-1 align-items-center">${entry.entryType === 'EmergencyWalkIn' ? '<span class="badge text-bg-danger">EMERGENCY</span>' : ''}${statusBadge(entry.status)}</span></div>
-    <div class="small text-muted">${details}${doctor ? ` · ${escapeHtml(doctor.name)}` : ''}</div>
-    ${entry.emergencySlotId ? `<div class="small text-danger mt-1">Verified emergency buffer: ${escapeHtml(entry.emergencySlotId)}</div>` : ''}
+    <div class="small text-muted">${details}${doctor ? ` · ${escapeHtml(doctor.name)}` : ''}${consultingSince}</div>
+    ${emergencySlot ? `<div class="small text-danger mt-1">Verified emergency slot: ${formatDate(emergencySlot.date)} · ${formatTime(emergencySlot.emergencyBufferStartTime)}–${formatTime(emergencySlot.emergencyBufferEndTime)}</div>` : ''}
     ${entry.referralDoctorId ? `<div class="small mt-1">Referral: ${escapeHtml(doctorOf({ doctorId: entry.referralDoctorId }).name)} ${entry.referralReason ? `· ${escapeHtml(entry.referralReason)}` : ''}</div>` : ''}
     <div class="d-flex flex-wrap gap-2 mt-2">
       <a class="btn btn-sm btn-soft" href="patient-record.html?patient=${encodeURIComponent(entry.patientId)}&encounterId=${encodeURIComponent(entry.queueId)}">Patient chart</a>
@@ -133,13 +141,13 @@ function renderQueue() {
   const todayQueue = queueToday().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const groups = [
     { status: 'Waiting', selector: '#waitingQueue', type: 'WalkIn' },
-    { status: 'Consulting', selector: '#consultingQueue', type: 'WalkIn' },
+    { status: 'Consulting', selector: '#consultingQueue', type: null },
     { status: 'Completed', selector: '#completedQueue', type: 'WalkIn' },
     { status: null, selector: '#emergencyQueue', type: 'EmergencyWalkIn' },
     { status: 'Waiting', selector: '#scheduledCheckinQueue', type: 'ScheduledCheckIn' },
   ];
   groups.forEach(({ status, selector, type }) => {
-    const entries = todayQueue.filter((entry) => (!status || entry.status === status) && entry.entryType === type);
+    const entries = todayQueue.filter((entry) => (!status || entry.status === status) && (!type || entry.entryType === type));
     $(selector).innerHTML = entries.map(queueCard).join('') || '<p class="small text-muted">No patients.</p>';
   });
 }
@@ -156,7 +164,7 @@ function renderAppointments() {
     const doctor = doctorOf(appointment);
     const checkedIn = appointment.checkedInAt ? `<span class="badge text-bg-success">Checked in</span>` : '';
     return `<article class="border rounded-4 p-3 mb-2">
-      <div class="d-flex flex-wrap justify-content-between gap-2"><div><strong>${escapeHtml(patient.name)}</strong><div class="small text-muted">${escapeHtml(doctor.name)} · ${escapeHtml(doctor.specialty)}</div></div><div class="d-flex gap-2">${statusBadge(appointment.status)}${checkedIn}</div></div>
+      <div class="d-flex flex-wrap justify-content-between gap-2"><div><strong><a href="patient-record.html?patient=${encodeURIComponent(patient.patientId)}" class="link-body-emphasis">${escapeHtml(patient.name)}</a></strong><div class="small text-muted">${escapeHtml(doctor.name)} · ${escapeHtml(doctor.specialty)}</div></div><div class="d-flex gap-2">${appointment.isEmergency ? '<span class="badge text-bg-danger">EMERGENCY</span>' : ''}${statusBadge(appointment.status)}${statusBadge(appointment.consultationStatus || 'Scheduled')}${checkedIn}</div></div>
       <div class="small mt-2">${formatDate(appointment.date)} · ${formatTime(appointment.startTime)}–${formatTime(appointment.blockEndTime || appointment.endTime)}</div>
       <div class="small text-muted mt-1">${escapeHtml(appointment.reason)}</div>
       <a class="btn btn-sm btn-soft mt-2 me-1" href="patient-record.html?patient=${encodeURIComponent(patient.patientId)}">Patient chart</a>
@@ -167,7 +175,7 @@ function renderAppointments() {
     appointment.status === 'Booked' && appointment.date > todayISO(),
   ).sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime)).slice(0, 6);
   $('#upcomingAppointments').innerHTML = upcoming.length
-    ? upcoming.map((appointment) => `<div class="d-flex flex-wrap justify-content-between gap-2 border rounded-4 p-2 mb-2"><span><strong>${escapeHtml(patientOf(appointment).name)}</strong> · ${escapeHtml(doctorOf(appointment).name)}</span><span class="small">${formatDate(appointment.date)} · ${formatTime(appointment.startTime)}</span></div>`).join('')
+    ? upcoming.map((appointment) => `<div class="d-flex flex-wrap justify-content-between gap-2 border rounded-4 p-2 mb-2"><span><strong><a href="patient-record.html?patient=${encodeURIComponent(appointment.patientId)}" class="link-body-emphasis">${escapeHtml(patientOf(appointment).name)}</a></strong> · ${escapeHtml(doctorOf(appointment).name)}</span><span class="small">${formatDate(appointment.date)} · ${formatTime(appointment.startTime)}</span></div>`).join('')
     : '<p class="small text-muted">No upcoming appointments.</p>';
 }
 
@@ -205,12 +213,16 @@ function reviewHandoff(payload) {
     <p class="mb-1"><strong>${escapeHtml(patient.name)}</strong> · ${escapeHtml(patient.phone)}</p>
     <p class="small mb-1">${escapeHtml(patient.email || 'No email')} · Age ${escapeHtml(patient.age)} · ${escapeHtml(patient.gender)}</p>
     <p class="small mb-2">${escapeHtml(patient.address)}</p>
-    <button type="button" class="btn btn-sm btn-primary" data-import-handoff>Confirm import to this clinic browser</button>
+    <button type="button" class="btn btn-sm btn-primary" data-import-handoff>Confirm registration and add to queue</button>
   </div>`;
 }
 
 function importReviewedHandoff() {
   if (!state.pendingHandoff) return;
+  if (!$('#walkinDoctor').value) {
+    $('#handoffPreview').insertAdjacentHTML('beforeend', '<div class="alert alert-warning mt-2" role="alert">Select the requested doctor before confirming registration and queue assignment.</div>');
+    return;
+  }
   const result = importPatientHandoff({ payload: state.pendingHandoff.payload, actor: ctxRef.session });
   if (!result.ok) {
     $('#handoffPreview').insertAdjacentHTML('beforeend', `<div class="alert alert-warning mt-2" role="alert">${escapeHtml(result.message)}</div>`);
@@ -223,12 +235,21 @@ function importReviewedHandoff() {
     return;
   }
   const { patient } = result;
+  const queueResult = addWalkInToQueue({
+    patientId: patient.patientId,
+    doctorId: $('#walkinDoctor').value || null,
+    actor: ctxRef.session,
+  });
   state.pendingHandoff = null;
   state.patientSearch = patient.phone;
   $('#patientSearch').value = patient.phone;
   state.selectedPatientId = patient.patientId;
-  $('#handoffPreview').innerHTML = `<div class="alert alert-success" role="status">${escapeHtml(patient.name)} imported. Select them and add them to the walk-in queue.</div>`;
-  toast('Patient handoff imported.', 'success');
+  if (!queueResult.ok) {
+    $('#handoffPreview').innerHTML = `<div class="alert alert-warning" role="alert">${escapeHtml(patient.name)} was imported, but could not be added to the queue: ${escapeHtml(queueResult.message)} Use the selected patient controls to review and queue them.</div>`;
+  } else {
+    $('#handoffPreview').innerHTML = `<div class="alert alert-success" role="status">${escapeHtml(patient.name)} was registered and added to today’s queue as #${escapeHtml(queueResult.queueEntry.queueNumber)}.</div>`;
+    toast('Patient registered and added to the queue.', 'success');
+  }
   ctxRef.refresh();
 }
 
@@ -352,6 +373,46 @@ function renderDoctorManagement() {
 }
 
 function bindEvents() {
+  $('#walkinRegistrationForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    clearFieldErrors(form);
+    $('#walkinRegistrationAlert').innerHTML = '';
+    if (!$('#registerWalkinDoctor').value) {
+      showFieldErrors(form, { registerWalkinDoctor: 'Select the requested doctor.' });
+      return;
+    }
+    const result = registerWalkIn({
+      name: $('#walkinPatientName').value,
+      phone: $('#walkinPatientPhone').value,
+      email: $('#walkinPatientEmail').value,
+      age: $('#walkinPatientAge').value,
+      gender: $('#walkinPatientGender').value,
+      address: $('#walkinPatientAddress').value,
+      doctorId: $('#registerWalkinDoctor').value,
+      actor: ctxRef.session,
+    });
+    if (!result.ok) {
+      if (result.errors) showFieldErrors(form, result.errors);
+      $('#walkinRegistrationAlert').innerHTML = `<div class="alert alert-danger" role="alert">${escapeHtml(result.message)}</div>`;
+      if (result.patient) {
+        state.patientSearch = result.patient.phone;
+        state.selectedPatientId = result.patient.patientId;
+        $('#patientSearch').value = result.patient.phone;
+        renderPatientSearch();
+        $('#walkinRegistrationAlert').insertAdjacentHTML('beforeend', '<p class="small mt-2 mb-0">The existing patient is selected above; no duplicate profile was created. Add them to the queue if appropriate.</p>');
+      }
+      return;
+    }
+    state.patientSearch = result.patient.phone;
+    state.selectedPatientId = result.patient.patientId;
+    $('#patientSearch').value = result.patient.phone;
+    form.reset();
+    $('#walkinRegistrationAlert').innerHTML = `<div class="alert alert-success" role="status">${escapeHtml(result.patient.name)} registered and added to today’s queue as #${escapeHtml(result.queueEntry.queueNumber)}. <a href="patient-record.html?patient=${encodeURIComponent(result.patient.patientId)}">Open patient chart</a></div>`;
+    toast('Walk-in patient registered.', 'success');
+    ctxRef.refresh();
+  });
+  $('#walkinRegistrationForm').addEventListener('input', () => clearFieldErrors($('#walkinRegistrationForm')));
   $('#patientSearch').addEventListener('input', (event) => {
     state.patientSearch = event.target.value;
     renderPatientSearch();
@@ -400,6 +461,12 @@ function bindEvents() {
   $('#emergencyAlerts').addEventListener('click', async (event) => {
     const approveButton = event.target.closest('[data-emergency-approve]');
     const rejectButton = event.target.closest('[data-emergency-reject]');
+    const decisionButton = approveButton || rejectButton;
+    if (decisionButton?.disabled) return;
+    if (decisionButton) {
+      decisionButton.disabled = true;
+      decisionButton.closest('[data-emergency-card]')?.querySelectorAll('button').forEach((button) => { button.disabled = true; });
+    }
     if (approveButton) {
       const requestId = approveButton.dataset.emergencyApprove;
       const result = approveEmergencyRequest({
@@ -415,15 +482,18 @@ function bindEvents() {
         body: 'The patient will see the rejected status. The request remains in emergency history.',
         confirmText: 'Reject request', icon: 'bi-exclamation-triangle',
       });
-      if (!confirmed) return;
+      if (!confirmed) {
+        decisionButton.closest('[data-emergency-card]')?.querySelectorAll('button').forEach((button) => { button.disabled = false; });
+        return;
+      }
       const result = rejectEmergencyRequest({ requestId: rejectButton.dataset.emergencyReject, actor: ctxRef.session });
       if (!result.ok) toast(result.message, 'danger');
       else toast('Emergency request rejected and retained in history.', 'info');
       ctxRef.refresh();
-    } else {
-      const importButton = event.target.closest('[data-import-handoff]');
-      if (importButton) importReviewedHandoff();
     }
+  });
+  $('#handoffPreview').addEventListener('click', (event) => {
+    if (event.target.closest('[data-import-handoff]')) importReviewedHandoff();
   });
   $('#reviewManualHandoff').addEventListener('click', () => reviewHandoff($('#manualHandoffPayload').value));
   $('#handoffFileInput').addEventListener('change', async (event) => {

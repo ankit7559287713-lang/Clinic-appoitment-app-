@@ -176,6 +176,20 @@ export function saveClinicalRecord({
       target.source.status = 'In Progress';
       target.source.statusHistory ||= [];
       target.source.statusHistory.push({ status: 'In Progress', at: now.toISOString(), actorRole: actor.role, actorId: actor.doctorId });
+      target.source.startedAt = now.toISOString();
+      const appointment = data.appointments.find((entry) => entry.emergencyRequestId === target.source.requestId);
+      if (appointment) {
+        appointment.consultationStatus = 'In Progress';
+        appointment.consultationStartedAt = now.toISOString();
+      }
+      const queueEntry = (data.queueEntries || []).find((entry) => entry.emergencyRequestId === target.source.requestId);
+      if (queueEntry) {
+        queueEntry.status = 'Consulting';
+        queueEntry.consultationStartedAt = now.toISOString();
+        queueEntry.updatedAt = now.toISOString();
+        queueEntry.statusHistory ||= [];
+        queueEntry.statusHistory.push({ status: 'Consulting', at: now.toISOString(), actorRole: actor.role, actorId: actor.doctorId });
+      }
     } else if (['WalkIn', 'EmergencyWalkIn'].includes(target.encounterType) && target.source.status === 'Waiting') {
       target.source.status = 'Consulting';
       target.source.updatedAt = now.toISOString();

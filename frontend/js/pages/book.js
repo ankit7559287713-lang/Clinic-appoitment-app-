@@ -187,37 +187,52 @@ function bindEvents() {
     renderSlots(currentDoctor(), false);
   });
 
-  $('#openEmergencyRequest')?.addEventListener('click', () => {
+  $('#doctorProfile').addEventListener('click', (event) => {
+    if (!event.target.closest('#openEmergencyRequest')) return;
     $('#emergencyRequestAlert').innerHTML = '';
     renderEmergencySlots();
     emergencyModal.show();
   });
-  $('#emergencyRequestForm').addEventListener('submit', (e) => {
+  $('#emergencyRequestForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const session = getSession();
     const reason = $('#emergencyReason').value;
     const submitButton = $('#emergencyRequestForm button[type="submit"]');
     if (submitButton.disabled) return;
+    const originalLabel = submitButton.innerHTML;
     submitButton.disabled = true;
-    const result = requestEmergency({
-      patientId: session.patientId,
-      doctorId: state.doctorId,
-      slotId: $('#emergencySlot').value,
-      reason,
-      actor: session,
-    });
     const alert = $('#emergencyRequestAlert');
-    if (!result.ok) {
-      alert.innerHTML = `<div class="alert alert-danger mb-0" role="alert">${escapeHtml(result.message)}</div>`;
-      submitButton.disabled = false;
-      return;
+    submitButton.setAttribute('aria-busy', 'true');
+    submitButton.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Submitting request…';
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    try {
+      const result = requestEmergency({
+        patientId: session.patientId,
+        doctorId: state.doctorId,
+        slotId: $('#emergencySlot').value,
+        reason,
+        actor: session,
+      });
+      if (!result.ok) {
+        alert.innerHTML = `<div class="alert alert-danger mb-0" role="alert">${escapeHtml(result.message)}</div>`;
+        if (result.code !== 'REQUEST_ALREADY_PENDING') {
+          submitButton.disabled = false;
+          submitButton.innerHTML = originalLabel;
+        }
+        return;
+      }
+      const slot = result.slot;
+      alert.innerHTML = `<div class="alert alert-info mb-0" role="status">
+        <strong>Request submitted · Pending Verification. This is not a confirmed appointment until reception approves it.</strong>
+        <div class="small mt-2">${escapeHtml(result.doctor.name)} · ${formatLongDate(slot.date)} · ${formatTime(slot.emergencyBufferStartTime || slot.consultationEndTime)}–${formatTime(slot.emergencyBufferEndTime || slot.endTime)}</div>
+        <a class="btn btn-sm btn-outline-primary mt-2" href="appointments.html">View request status</a>
+      </div>`;
+      submitButton.innerHTML = 'Request submitted';
+      toast('Your emergency request is pending receptionist verification.', 'info');
+      ctxRef.refresh();
+    } finally {
+      submitButton.removeAttribute('aria-busy');
     }
-    const slot = result.slot;
-    alert.innerHTML = `<div class="alert alert-info mb-0" role="status">
-      <strong>Your emergency request has been submitted. It is waiting for receptionist approval. Your appointment is not confirmed yet.</strong>
-      <div class="small mt-2">${escapeHtml(result.doctor.name)} · ${formatLongDate(slot.date)} · ${formatTime(slot.emergencyBufferStartTime || slot.consultationEndTime)}–${formatTime(slot.emergencyBufferEndTime || slot.endTime)}</div>
-    </div>`;
-    toast('Your emergency request is waiting for receptionist approval.', 'info');
   });
   $('#emergencyRequestModal').addEventListener('hidden.bs.modal', () => {
     $('#emergencyRequestForm').reset();

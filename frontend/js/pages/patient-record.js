@@ -2,7 +2,7 @@ import { initPage, $, $$, escapeHtml, emptyState, statusBadge, toast } from '../
 import { patientChart, saveClinicalRecord } from '../logic/consultationService.js';
 import { updateEmergencyCase } from '../logic/emergencyService.js';
 import { updateDoctorQueueStatus } from '../logic/receptionService.js';
-import { formatDate, formatTime } from '../logic/dateUtils.js';
+import { formatDate, formatTime, toISODate } from '../logic/dateUtils.js';
 
 const params = new URLSearchParams(window.location.search);
 const patientId = params.get('patient');
@@ -13,6 +13,9 @@ let amendmentId = null;
 
 const doctorFor = (id) => ctxRef.data.doctors.find((doctor) => doctor.doctorId === id) || null;
 const dateFromStamp = (stamp) => stamp ? String(stamp).slice(0, 10) : '';
+const profileValue = (value) => Array.isArray(value)
+  ? value.length ? value.join(' · ') : 'Not recorded'
+  : String(value || 'Not recorded');
 
 function renderPatient(patient) {
   $('#patientRecordTitle').textContent = `${patient.name} · Patient chart`;
@@ -26,7 +29,11 @@ function renderPatient(patient) {
       <dt class="col-sm-3">Age</dt><dd class="col-sm-9">${escapeHtml(patient.age ?? 'Not provided')}</dd>
       <dt class="col-sm-3">Gender</dt><dd class="col-sm-9">${escapeHtml(patient.gender || 'Not provided')}</dd>
       <dt class="col-sm-3">Address</dt><dd class="col-sm-9">${escapeHtml(patient.address || 'Not provided')}</dd>
-    </dl>`;
+    </dl>
+    <div class="row g-3 mt-2">
+      <div class="col-md-6"><h3 class="h6">Medical history</h3><p class="mb-0">${escapeHtml(profileValue(patient.medicalHistory || patient.medicalConditions))}</p></div>
+      <div class="col-md-6"><h3 class="h6">Allergies</h3><p class="mb-0">${escapeHtml(profileValue(patient.allergies))}</p></div>
+    </div>`;
 }
 
 function renderEncounters(chart) {
@@ -38,6 +45,7 @@ function renderEncounters(chart) {
       doctor: doctorFor(appointment.doctorId)?.name || 'Unknown doctor',
       status: appointment.status,
       detail: appointment.reason,
+      queueNumber: null,
     })),
     ...chart.queueEntries.map((entry) => ({
       type: entry.entryType === 'EmergencyWalkIn' ? 'Verified emergency walk-in' :
@@ -47,6 +55,7 @@ function renderEncounters(chart) {
       doctor: doctorFor(entry.doctorId)?.name || 'Not assigned',
       status: entry.status,
       detail: entry.referralReason || '',
+      queueNumber: entry.queueNumber,
     })),
     ...chart.emergencyRequests.map((request) => ({
       type: request.legacyDecision ? `Legacy emergency decision (${request.legacyStatus})` : 'Emergency request',
@@ -55,12 +64,14 @@ function renderEncounters(chart) {
       doctor: doctorFor(request.doctorId)?.name || 'Not assigned',
       status: request.status,
       detail: request.reason,
+      queueNumber: null,
     })),
   ].sort((a, b) => `${b.date}${b.time}`.localeCompare(`${a.date}${a.time}`));
   $('#encounterHistory').innerHTML = entries.length
     ? `<div class="d-grid gap-2">${entries.map((entry) => `<article class="border rounded-4 p-3">
-        <div class="d-flex flex-wrap justify-content-between gap-2"><strong>${escapeHtml(entry.type)}</strong>${statusBadge(entry.status)}</div>
+        <div class="d-flex flex-wrap justify-content-between gap-2"><strong>${escapeHtml(entry.type)}${entry.date === toISODate(new Date()) ? ' · Today' : ''}</strong>${statusBadge(entry.status)}</div>
         <div class="small text-muted">${escapeHtml(entry.date)} · ${escapeHtml(entry.time)} · ${escapeHtml(entry.doctor)}</div>
+        ${entry.queueNumber ? `<div class="small mt-1">Queue number: #${escapeHtml(entry.queueNumber)}</div>` : ''}
         ${entry.detail ? `<p class="small mb-0 mt-2">${escapeHtml(entry.detail)}</p>` : ''}
       </article>`).join('')}</div>`
     : '<p class="small text-muted mb-0">No appointments or clinic encounters are available.</p>';
