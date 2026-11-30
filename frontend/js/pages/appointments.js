@@ -71,7 +71,7 @@ function card(a) {
         <h3 class="h6 mb-0">${escapeHtml(doc.name)} <span class="text-muted fw-normal small">· ${escapeHtml(doc.specialty)}</span></h3>
         <span>${a.isEmergency ? '<span class="badge text-bg-danger me-1">EMERGENCY</span>' : ''}${statusBadge(displayStatus)}</span>
       </div>
-      <div class="small fw-semibold mb-1"><i class="bi bi-clock text-turq me-1" aria-hidden="true"></i>${timeRange(a)} <span class="text-muted fw-normal ms-2"><i class="bi bi-door-open me-1" aria-hidden="true"></i>${escapeHtml(doc.room || '')}</span></div>
+      <div class="small fw-semibold mb-1"><i class="bi bi-clock text-turq me-1" aria-hidden="true"></i>${timeRange(a)}</div>
       <p class="small text-muted mb-2 text-truncate-2"><i class="bi bi-chat-left-text me-1" aria-hidden="true"></i>${escapeHtml(a.reason)}</p>
       <div class="d-flex flex-wrap gap-2">
         ${canCancel ? `<button class="btn btn-sm btn-outline-danger" data-cancel="${a.appointmentId}"><i class="bi bi-x-circle" aria-hidden="true"></i>Cancel</button>` : ''}

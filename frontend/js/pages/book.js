@@ -41,7 +41,6 @@ function renderProfile(doctor) {
       <div class="d-flex justify-content-center flex-wrap gap-2 mb-4">
         <span class="status-badge status-Past"><i class="bi bi-mortarboard" aria-hidden="true"></i>${escapeHtml(doctor.qualification || 'Qualification not provided')}</span>
         <span class="status-badge status-Past"><i class="bi bi-award" aria-hidden="true"></i>${doctor.experience} yrs</span>
-        <span class="status-badge status-Past"><i class="bi bi-door-open" aria-hidden="true"></i>${escapeHtml(doctor.room)}</span>
         ${onLeave ? '<span class="status-badge status-onleave"><i class="bi bi-airplane" aria-hidden="true"></i>On leave</span>' : ''}
       </div>
       <div class="text-start small mb-3">
@@ -268,8 +267,7 @@ function fillSummary() {
   $('#bookingSummary').innerHTML = `
     <div class="summary-row"><i class="bi bi-person-badge" aria-hidden="true"></i><span>${escapeHtml(doctor.name)} <span class="text-muted fw-normal">· ${escapeHtml(doctor.specialty)}</span></span></div>
     <div class="summary-row"><i class="bi bi-calendar3" aria-hidden="true"></i><span>${formatLongDate(slot.date)}</span></div>
-    <div class="summary-row"><i class="bi bi-clock" aria-hidden="true"></i><span>${formatTime(slot.startTime)} – ${formatTime(slot.endTime)} <span class="text-muted fw-normal">(${dur} min)</span></span></div>
-    <div class="summary-row"><i class="bi bi-door-open" aria-hidden="true"></i><span>${escapeHtml(doctor.room)}</span></div>`;
+    <div class="summary-row"><i class="bi bi-clock" aria-hidden="true"></i><span>${formatTime(slot.startTime)} – ${formatTime(slot.endTime)} <span class="text-muted fw-normal">(${dur} min)</span></span></div>`;
 }
 
 function openModal() {

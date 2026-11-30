@@ -92,7 +92,6 @@ function renderGrid(animate) {
             ? '<span class="status-badge status-onleave"><i class="bi bi-airplane" aria-hidden="true"></i>On leave</span>'
             : `<span class="status-badge status-Available"><i class="bi bi-check-circle" aria-hidden="true"></i>${d.today} open today</span>`}
           <span class="status-badge status-Past"><i class="bi bi-award" aria-hidden="true"></i>${d.experience} yrs</span>
-          <span class="status-badge status-Past"><i class="bi bi-door-open" aria-hidden="true"></i>${escapeHtml(d.room)}</span>
         </div>
         <p class="small mb-3">${onLeave ? '<i class="bi bi-info-circle" aria-hidden="true"></i> Not accepting bookings right now' : nextTxt}</p>
         <div class="mt-auto d-flex gap-2">
