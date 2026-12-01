@@ -1,5 +1,5 @@
 // Patient: appointments, cancellation history, emergency request status, clinical records.
-import { initPage, $, $$, escapeHtml, statusBadge, dateBlock, timeRange, emptyState, toast, confirmDialog } from '../ui/common.js';
+import { initPage, $, $$, escapeHtml, statusBadge, emergencyBadge, dateBlock, timeRange, emptyState, toast, confirmDialog } from '../ui/common.js';
 import { cancelAppointment, classifyAppointments } from '../logic/bookingService.js';
 import { patientClinicalRecords } from '../logic/consultationService.js';
 import { listEmergencyRequests } from '../logic/emergencyService.js';
@@ -69,7 +69,7 @@ function card(a) {
     <div class="flex-grow-1 min-w-0">
       <div class="d-flex flex-wrap justify-content-between gap-2 mb-1">
         <h3 class="h6 mb-0">${escapeHtml(doc.name)} <span class="text-muted fw-normal small">· ${escapeHtml(doc.specialty)}</span></h3>
-        <span>${a.isEmergency ? '<span class="badge text-bg-danger me-1">EMERGENCY</span>' : ''}${statusBadge(displayStatus)}</span>
+        <span>${a.isEmergency || a.emergencyRequestId ? emergencyBadge() : ''}${statusBadge(displayStatus)}</span>
       </div>
       <div class="small fw-semibold mb-1"><i class="bi bi-clock text-turq me-1" aria-hidden="true"></i>${timeRange(a)}</div>
       <p class="small text-muted mb-2 text-truncate-2"><i class="bi bi-chat-left-text me-1" aria-hidden="true"></i>${escapeHtml(a.reason)}</p>
@@ -165,7 +165,7 @@ function renderEmergencyRequests() {
               : `Emergency request status: ${request.status}.`;
       return `<div class="border rounded-4 p-3 mb-2">
         <div class="d-flex flex-wrap justify-content-between gap-2">
-          <strong>${escapeHtml(doctor.name)}</strong>${statusBadge(request.status)}
+          <strong>${emergencyBadge()} ${escapeHtml(doctor.name)}</strong>${statusBadge(request.status)}
         </div>
         ${date && start && end ? `<div class="small mt-1">${formatLongDate(date)} · ${formatTime(start)}–${formatTime(end)}</div>` : ''}
         ${queueEntry?.queueNumber ? `<div class="small mt-1">Queue number: #${escapeHtml(queueEntry.queueNumber)}</div>` : ''}

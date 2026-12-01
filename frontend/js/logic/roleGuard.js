@@ -15,7 +15,6 @@ export function roleForPage(page) {
 
 const PAGE_ACCESS = {
   home: 'any',
-  settings: 'any',
   'patient-login': 'any',
   'patient-register': 'any',
   'doctor-login': 'any',

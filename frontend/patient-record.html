@@ -19,23 +19,15 @@
       <div class="container">
         <div class="eyebrow mb-1">Clinic record</div>
         <h1 class="mb-2" id="patientRecordTitle">Patient chart</h1>
-        <p class="text-muted mb-0">Records are linked to this patient and their visit or encounter.</p>
+        <p class="text-muted mb-0">Patient details, active consultation workspace, and available previous prescriptions.</p>
       </div>
     </section>
     <div class="container py-4 py-lg-5">
       <div id="recordAlert" aria-live="polite"></div>
       <section id="patientInformation" class="card p-3 p-lg-4 mb-4" aria-labelledby="patientInformationTitle"></section>
-      <section class="card p-3 p-lg-4 mb-4" aria-labelledby="encounterHistoryTitle">
-        <h2 class="h5" id="encounterHistoryTitle">Appointments and encounters</h2>
-        <div id="encounterHistory"></div>
-      </section>
-      <section class="card p-3 p-lg-4 mb-4" aria-labelledby="clinicalHistoryTitle">
-        <h2 class="h5" id="clinicalHistoryTitle">Clinical history</h2>
-        <div id="clinicalHistory"></div>
-      </section>
       <section id="consultationSection" class="card p-3 p-lg-4 d-none" aria-labelledby="consultationTitle">
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
-          <div><div class="eyebrow">Doctor workspace</div><h2 class="h5 mb-0" id="consultationTitle">Consultation record</h2></div>
+          <div><div class="eyebrow">Doctor workspace</div><h2 class="h5 mb-0" id="consultationTitle">Doctor Workspace</h2></div>
           <div id="recordEncounterSummary" class="small text-muted"></div>
         </div>
         <div id="existingEncounterRecord" class="mb-3"></div>
@@ -72,6 +64,10 @@
           <button type="submit" class="btn btn-primary">Save consultation record</button>
         </form>
         <div id="encounterActions" class="d-flex flex-wrap gap-2 mt-3"></div>
+      </section>
+      <section id="previousPrescription" class="card p-3 p-lg-4 mb-4" aria-labelledby="previousPrescriptionTitle">
+        <h2 class="h5 mb-3" id="previousPrescriptionTitle">Previous Prescription</h2>
+        <div id="previousPrescriptionRecords"></div>
       </section>
       <div class="small text-muted mt-4">ClinicBook is a fictional-data demo. LocalStorage and client-side roles are not suitable for real medical records.</div>
     </div>

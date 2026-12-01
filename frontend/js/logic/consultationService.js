@@ -221,12 +221,8 @@ function consultationIsVisible(data, consultation, actor) {
   return actor.role === 'receptionist';
 }
 
-export function patientClinicalRecords(data, patientId, actor) {
-  if (!can(actor, 'clinicalRead', { patientId, doctorId: actor?.doctorId })) {
-    return fail('UNAUTHORIZED', 'You can only view records allowed for your role and patient.');
-  }
-  const records = (data.consultations || [])
-    .filter((consultation) => consultation.patientId === patientId && consultationIsVisible(data, consultation, actor))
+function recordsForPatient(data, patientId, consultations) {
+  return consultations
     .map((consultation) => ({
       appointment: consultation.appointmentId
         ? data.appointments.find((entry) => entry.appointmentId === consultation.appointmentId) || null
@@ -244,6 +240,15 @@ export function patientClinicalRecords(data, patientId, actor) {
       doctor: data.doctors.find((entry) => entry.doctorId === consultation.doctorId) || null,
     }))
     .sort((a, b) => b.consultation.createdAt.localeCompare(a.consultation.createdAt));
+}
+
+export function patientClinicalRecords(data, patientId, actor) {
+  if (!can(actor, 'clinicalRead', { patientId, doctorId: actor?.doctorId })) {
+    return fail('UNAUTHORIZED', 'You can only view records allowed for your role and patient.');
+  }
+  const consultations = (data.consultations || [])
+    .filter((consultation) => consultation.patientId === patientId && consultationIsVisible(data, consultation, actor));
+  const records = recordsForPatient(data, patientId, consultations);
   return ok({ records });
 }
 
@@ -273,11 +278,14 @@ export function patientChart(data, patientId, actor) {
       (entry.doctorId === actor.doctorId && ['Approved', 'In Progress', 'Completed'].includes(entry.status))),
   );
   const consultations = patientClinicalRecords(data, patientId, actor);
+  const records = actor.role === 'doctor'
+    ? recordsForPatient(data, patientId, (data.consultations || []).filter((entry) => entry.patientId === patientId))
+    : consultations.ok ? consultations.records : [];
   return ok({
     patient,
     appointments,
     queueEntries,
     emergencyRequests,
-    records: consultations.ok ? consultations.records : [],
+    records,
   });
 }

@@ -86,9 +86,8 @@ function onSubmit(event) {
     submitting = false;
     return;
   }
-  $('#registrationAlert').innerHTML = '<div class="alert alert-success" role="status">Your profile was created in this browser. Opening the patient area…</div>';
   button.disabled = true;
-  setTimeout(() => { window.location.href = HOME_PAGE.patient; }, 800);
+  window.location.href = HOME_PAGE.patient;
 }
 
 initPage({

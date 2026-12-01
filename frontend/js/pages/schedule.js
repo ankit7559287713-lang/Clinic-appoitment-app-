@@ -1,5 +1,5 @@
 // Doctor: day schedule, mark completed, add/remove slots.
-import { initPage, $, $$, escapeHtml, avatar, statusBadge, emptyState, toast, confirmDialog, showFieldErrors, clearFieldErrors, dayLabel } from '../ui/common.js';
+import { initPage, $, $$, escapeHtml, avatar, statusBadge, emergencyBadge, emptyState, toast, confirmDialog, showFieldErrors, clearFieldErrors, dayLabel } from '../ui/common.js';
 import { renderDayStrip } from '../ui/components.js';
 import { listSlots, addSlot, removeSlot } from '../logic/slotService.js';
 import { completeAppointment, startConsultation } from '../logic/bookingService.js';
@@ -99,7 +99,7 @@ function renderAppointments(animate) {
       <div class="timeline-time">${formatTime(a.startTime)}<small>${formatTime(a.blockEndTime || a.endTime)}</small></div>
       <div class="timeline-body">
         <div class="d-flex flex-wrap justify-content-between gap-2 mb-1">
-          <div class="d-flex align-items-center gap-2 min-w-0">${avatar(p, 'avatar-sm')}<div class="min-w-0"><div class="fw-bold text-truncate">${escapeHtml(p.name)}</div><div class="small text-muted"><i class="bi bi-telephone me-1" aria-hidden="true"></i>${escapeHtml(p.phone)}</div></div></div>
+          <div class="d-flex align-items-center gap-2 min-w-0">${avatar(p, 'avatar-sm')}<div class="min-w-0"><div class="fw-bold text-truncate">${escapeHtml(p.name)} ${a.isEmergency || a.emergencyRequestId ? emergencyBadge() : ''}</div><div class="small text-muted"><i class="bi bi-telephone me-1" aria-hidden="true"></i>${escapeHtml(p.phone)}</div></div></div>
           ${statusBadge(a.status)}
         </div>
         <p class="small mb-2 mt-2"><i class="bi bi-chat-left-text text-turq me-1" aria-hidden="true"></i>${escapeHtml(a.reason)} <span class="text-muted">· Consultation: ${escapeHtml(a.consultationStatus || a.status)}${queueEntry?.queueNumber ? ` · Queue #${escapeHtml(queueEntry.queueNumber)}` : ''}${startedAt}</span></p>
@@ -130,7 +130,7 @@ function renderDoctorQueues() {
     return `<article class="border rounded-4 p-3 mb-2">
       <div class="d-flex flex-wrap justify-content-between gap-2">
         <strong>${entry.queueNumber ? `#${entry.queueNumber} · ` : ''}${escapeHtml(patient?.name || 'Unknown patient')}</strong>
-        <span>${emergency ? '<span class="badge text-bg-danger me-1">EMERGENCY</span>' : ''}${statusBadge(entry.status)}</span>
+        <span>${emergency ? emergencyBadge() : ''}${statusBadge(entry.status)}</span>
       </div>
       <div class="small text-muted">${escapeHtml(patient?.phone || '')} · ${timing}</div>
       <div class="d-flex flex-wrap gap-2 mt-2">
@@ -181,7 +181,7 @@ function renderEmergencyRequests() {
       record.encounterId === request.requestId && record.patientId === request.patientId && record.doctorId === request.doctorId,
     );
     return `<article class="border rounded-4 p-3 mb-2" data-emergency="${request.requestId}">
-      <div class="d-flex flex-wrap justify-content-between gap-2"><strong><span class="badge text-bg-danger me-1">EMERGENCY</span>${escapeHtml(patient?.name || 'Unknown patient')}</strong>${statusBadge(request.status)}</div>
+      <div class="d-flex flex-wrap justify-content-between gap-2"><strong>${emergencyBadge()} ${escapeHtml(patient?.name || 'Unknown patient')}</strong>${statusBadge(request.status)}</div>
       <div class="small text-muted">${escapeHtml(patient?.phone || '')}${queueEntry?.queueNumber ? ` · Queue #${escapeHtml(queueEntry.queueNumber)}` : ''}</div>
       <p class="small mb-2 mt-2">${escapeHtml(request.reason)}</p>
       ${appointment ? `<p class="small text-muted mb-2">Assigned emergency slot: ${formatLongDate(appointment.date)}, ${formatTime(appointment.startTime)}–${formatTime(appointment.endTime)}</p>` : slot ? `<p class="small text-muted mb-2">Requested buffer: ${formatLongDate(slot.date)}, ${formatTime(slot.emergencyBufferStartTime)}–${formatTime(slot.emergencyBufferEndTime)}</p>` : ''}

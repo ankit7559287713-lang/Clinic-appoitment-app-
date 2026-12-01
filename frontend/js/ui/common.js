@@ -13,6 +13,10 @@ export function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+export function emergencyBadge() {
+  return '<span class="badge cb-emergency-badge"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>EMERGENCY</span>';
+}
+
 export function initials(name) {
   return name.replace(/^Dr\.\s*/, '').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 }
@@ -126,7 +130,6 @@ function renderNavbar(page, session, data) {
       <div class="collapse navbar-collapse" id="cbNav">
         <ul class="navbar-nav me-auto ms-xl-4 gap-xl-1 mt-3 mt-xl-0">
           ${links.map((l) => `<li class="nav-item"><a class="nav-link ${l.page === page ? 'active' : ''}" ${l.page === page ? 'aria-current="page"' : ''} href="${l.href}"><i class="bi ${l.icon}" aria-hidden="true"></i>${l.label}</a></li>`).join('')}
-          <li class="nav-item"><a class="nav-link ${page === 'settings' ? 'active' : ''}" ${page === 'settings' ? 'aria-current="page"' : ''} href="settings.html"><i class="bi bi-gear" aria-hidden="true"></i>Settings</a></li>
         </ul>
         <div class="d-flex flex-wrap align-items-center gap-2 py-3 py-xl-0">
           ${person ? `<span class="role-chip">${avatar(person)}<span class="text-truncate">${escapeHtml(person.name)} <small>· ${ROLE_LABELS[session.role]}</small></span></span>` : ''}
@@ -305,7 +308,7 @@ export function initPage({ page, render }) {
 
   const allowed = canAccessPage(session?.role ?? null, page);
   // A session whose patient/doctor no longer exists (e.g. after a data reset) must pick a role again.
-  const personMissing = session && !sessionPerson(session, data) && !['home', 'settings', 'patient-login', 'doctor-login'].includes(page);
+  const personMissing = session && !sessionPerson(session, data) && !['home', 'patient-login', 'doctor-login'].includes(page);
   if (!allowed || personMissing) {
     renderUnauthorized(main, allowed ? null : session, page);
     hideLoader();

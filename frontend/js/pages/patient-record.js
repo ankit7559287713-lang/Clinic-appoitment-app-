@@ -2,7 +2,7 @@ import { initPage, $, $$, escapeHtml, emptyState, statusBadge, toast } from '../
 import { patientChart, saveClinicalRecord } from '../logic/consultationService.js';
 import { updateEmergencyCase } from '../logic/emergencyService.js';
 import { updateDoctorQueueStatus } from '../logic/receptionService.js';
-import { formatDate, formatTime, toISODate } from '../logic/dateUtils.js';
+import { formatDate, formatTime } from '../logic/dateUtils.js';
 
 const params = new URLSearchParams(window.location.search);
 const patientId = params.get('patient');
@@ -20,7 +20,7 @@ const profileValue = (value) => Array.isArray(value)
 function renderPatient(patient) {
   $('#patientRecordTitle').textContent = `${patient.name} · Patient chart`;
   document.title = `Patient record · ${patient.name} · ClinicBook`;
-  $('#patientInformation').innerHTML = `<h2 class="h5" id="patientInformationTitle">Patient information</h2>
+  $('#patientInformation').innerHTML = `<h2 class="h5" id="patientInformationTitle">Patient Information</h2>
     <dl class="row mb-0">
       <dt class="col-sm-3">Patient ID</dt><dd class="col-sm-9">${escapeHtml(patient.patientId)}</dd>
       <dt class="col-sm-3">Full name</dt><dd class="col-sm-9">${escapeHtml(patient.name)}</dd>
@@ -34,47 +34,6 @@ function renderPatient(patient) {
       <div class="col-md-6"><h3 class="h6">Medical history</h3><p class="mb-0">${escapeHtml(profileValue(patient.medicalHistory || patient.medicalConditions))}</p></div>
       <div class="col-md-6"><h3 class="h6">Allergies</h3><p class="mb-0">${escapeHtml(profileValue(patient.allergies))}</p></div>
     </div>`;
-}
-
-function renderEncounters(chart) {
-  const entries = [
-    ...chart.appointments.map((appointment) => ({
-      type: 'Scheduled appointment',
-      date: appointment.date,
-      time: formatTime(appointment.startTime),
-      doctor: doctorFor(appointment.doctorId)?.name || 'Unknown doctor',
-      status: appointment.status,
-      detail: appointment.reason,
-      queueNumber: null,
-    })),
-    ...chart.queueEntries.map((entry) => ({
-      type: entry.entryType === 'EmergencyWalkIn' ? 'Verified emergency walk-in' :
-        entry.entryType === 'ScheduledCheckIn' ? 'Scheduled appointment check-in' : 'Walk-in',
-      date: dateFromStamp(entry.createdAt),
-      time: new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
-      doctor: doctorFor(entry.doctorId)?.name || 'Not assigned',
-      status: entry.status,
-      detail: entry.referralReason || '',
-      queueNumber: entry.queueNumber,
-    })),
-    ...chart.emergencyRequests.map((request) => ({
-      type: request.legacyDecision ? `Legacy emergency decision (${request.legacyStatus})` : 'Emergency request',
-      date: dateFromStamp(request.createdAt),
-      time: new Date(request.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
-      doctor: doctorFor(request.doctorId)?.name || 'Not assigned',
-      status: request.status,
-      detail: request.reason,
-      queueNumber: null,
-    })),
-  ].sort((a, b) => `${b.date}${b.time}`.localeCompare(`${a.date}${a.time}`));
-  $('#encounterHistory').innerHTML = entries.length
-    ? `<div class="d-grid gap-2">${entries.map((entry) => `<article class="border rounded-4 p-3">
-        <div class="d-flex flex-wrap justify-content-between gap-2"><strong>${escapeHtml(entry.type)}${entry.date === toISODate(new Date()) ? ' · Today' : ''}</strong>${statusBadge(entry.status)}</div>
-        <div class="small text-muted">${escapeHtml(entry.date)} · ${escapeHtml(entry.time)} · ${escapeHtml(entry.doctor)}</div>
-        ${entry.queueNumber ? `<div class="small mt-1">Queue number: #${escapeHtml(entry.queueNumber)}</div>` : ''}
-        ${entry.detail ? `<p class="small mb-0 mt-2">${escapeHtml(entry.detail)}</p>` : ''}
-      </article>`).join('')}</div>`
-    : '<p class="small text-muted mb-0">No appointments or clinic encounters are available.</p>';
 }
 
 function recordCard(record) {
@@ -103,10 +62,34 @@ function recordCard(record) {
   </article>`;
 }
 
-function renderClinicalHistory(chart) {
-  $('#clinicalHistory').innerHTML = chart.records.length
-    ? chart.records.map(recordCard).join('')
-    : emptyState({ icon: 'bi-file-medical', title: 'No consultation records yet', text: 'Saved consultations and prescriptions will appear here.' });
+function renderPreviousPrescriptions(chart) {
+  const previous = chart.records.filter(({ consultation }) =>
+    appointmentId
+      ? consultation.encounterId !== appointmentId
+      : encounterId
+        ? consultation.encounterId !== encounterId
+        : true,
+  );
+  $('#previousPrescriptionRecords').innerHTML = previous.length
+    ? `<div class="d-grid gap-3">${previous.map(({ appointment, consultation, prescriptions, doctor }) => {
+      const visitDate = appointment?.date || dateFromStamp(consultation.createdAt);
+      return `<article class="border rounded-4 p-3">
+        <div class="d-flex flex-wrap justify-content-between gap-2">
+          <div><h3 class="h6 mb-1">${escapeHtml(doctor?.name || 'Doctor not found')} · ${escapeHtml(formatDate(visitDate))}</h3>
+            <div class="small text-muted">${escapeHtml(consultation.encounterType || 'Clinic visit')}</div>
+          </div>
+          ${consultation.recordType === 'Amendment' ? '<span class="badge text-bg-warning">AMENDMENT</span>' : ''}
+        </div>
+        ${consultation.diagnosis ? `<h4 class="small fw-bold mt-3 mb-1">Diagnosis</h4><p class="mb-2">${escapeHtml(consultation.diagnosis)}</p>` : ''}
+        ${consultation.treatmentPlan ? `<h4 class="small fw-bold mt-3 mb-1">Treatment plan</h4><p class="mb-2">${escapeHtml(consultation.treatmentPlan)}</p>` : ''}
+        <h4 class="small fw-bold mt-3 mb-1">Medicines</h4>
+        ${prescriptions.length
+          ? `<ul class="mb-0">${prescriptions.map((medicine) => `<li><strong>${escapeHtml(medicine.medicineName)}</strong> — ${escapeHtml(medicine.dosage)}, ${escapeHtml(medicine.frequency)}, ${escapeHtml(medicine.duration)}. ${escapeHtml(medicine.instructions)}</li>`).join('')}</ul>`
+          : '<p class="small text-muted mb-0">No medicines recorded for this visit.</p>'}
+        ${consultation.notes ? `<h4 class="small fw-bold mt-3 mb-1">Previous notes</h4><p class="mb-0">${escapeHtml(consultation.notes)}</p>` : ''}
+      </article>`;
+    }).join('')}</div>`
+    : emptyState({ icon: 'bi-file-medical', title: 'No previous prescriptions', text: 'Previous diagnoses and prescriptions will appear here when available.' });
 }
 
 function medicineRow(medicine = {}) {
@@ -154,7 +137,21 @@ function encounterRecord(chart) {
 
 function openDoctorEditor(chart) {
   const session = ctxRef.session;
-  if (session.role !== 'doctor' || (!appointmentId && !encounterId)) return;
+  if (session.role !== 'doctor') return;
+  const section = $('#consultationSection');
+  section.classList.remove('d-none');
+  if (!appointmentId && !encounterId) {
+    $('#recordEncounterSummary').textContent = 'Open this patient chart from your schedule or queue to start a consultation.';
+    $('#existingEncounterRecord').innerHTML = emptyState({
+      icon: 'bi-clipboard2-pulse',
+      title: 'No active consultation selected',
+      text: 'Patient history is available below. Choose a visit from your schedule or queue to work on a clinical record.',
+    });
+    $('#consultationForm').classList.add('d-none');
+    $('#startAmendment').classList.add('d-none');
+    $('#encounterActions').innerHTML = '';
+    return;
+  }
   let summary = '';
   let source = null;
   if (appointmentId) {
@@ -178,8 +175,6 @@ function openDoctorEditor(chart) {
     summary = `${source.requestId ? 'Approved emergency case' : source.entryType} · ${new Date(source.createdAt).toLocaleString()}`;
   }
 
-  const section = $('#consultationSection');
-  section.classList.remove('d-none');
   $('#recordEncounterSummary').textContent = summary;
   const existing = encounterRecord(chart);
   $('#existingEncounterRecord').innerHTML = existing
@@ -284,8 +279,7 @@ function render(ctx, { isRefresh }) {
     return;
   }
   renderPatient(result.patient);
-  renderEncounters(result);
-  renderClinicalHistory(result);
+  renderPreviousPrescriptions(result);
   openDoctorEditor(result);
   if (!isRefresh) bindEvents();
 }

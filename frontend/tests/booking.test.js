@@ -117,6 +117,7 @@ test('role guard preserves role and ownership permissions', () => {
   assert.equal(canAccessPage('patient', 'schedule'), false);
   assert.equal(canAccessPage('doctor', 'schedule'), true);
   assert.equal(canAccessPage('patient', 'receptionist'), false);
+  assert.equal(canAccessPage('doctor', 'receptionist'), false);
   assert.equal(can(patient('p1'), 'book', { patientId: 'p2' }), false);
   assert.equal(can(receptionist, 'book', { patientId: 'p2' }), true);
 });
@@ -144,6 +145,7 @@ test('patients can register themselves and duplicate phone or email is rejected'
   assert.equal(loginPatient(loadData(NOW), input.email).session.patientId, created.patient.patientId);
   assert.equal(registerPatient({ ...input, name: 'Another Mira', phone: '9876502001', email: 'another@example.in' }, NOW).code, 'PATIENT_EXISTS');
   assert.equal(registerPatient({ ...input, phone: '9876502002' }, NOW).code, 'PATIENT_EXISTS');
+  assert.equal(registerPatient({ ...input, phone: '987650200' }, NOW).code, 'INVALID_INPUT');
 });
 
 test('new patient registration can immediately persist its returned patient session', () => {
@@ -368,6 +370,28 @@ test('only assigned doctor can start, complete, and write clinical records', () 
   assert.equal(patientClinicalRecords(loadData(NOW), 'p1', patient('p2')).code, 'UNAUTHORIZED');
 });
 
+test('assigned doctor can review previous prescriptions from the patient history', () => {
+  const previousAppointment = bookAppointment({
+    slotId: freeSlot('d2', day(6)).slotId, patientId: 'p1', reason: 'Earlier visit', actor: patient('p1'),
+  }, NOW).appointment;
+  assert.equal(saveClinicalRecord({
+    appointmentId: previousAppointment.appointmentId,
+    actor: doctor('d2'),
+    diagnosis: 'Seasonal allergies',
+    prescriptions: [{ medicineName: 'Demo medicine', dosage: '1 tablet', frequency: 'Twice daily', duration: '5 days', instructions: 'Take after food.' }],
+  }, NOW).ok, true);
+  const currentAppointment = bookAppointment({
+    slotId: freeSlot('d1', day(7)).slotId, patientId: 'p1', reason: 'Follow-up', actor: patient('p1'),
+  }, NOW).appointment;
+  const chart = patientChart(loadData(NOW), 'p1', doctor('d1'));
+  assert.equal(chart.ok, true);
+  const history = chart.records.find((record) => record.appointment?.appointmentId === previousAppointment.appointmentId);
+  assert.equal(history.consultation.diagnosis, 'Seasonal allergies');
+  assert.equal(history.prescriptions[0].medicineName, 'Demo medicine');
+  assert.equal(history.prescriptions[0].dosage, '1 tablet');
+  assert.equal(chart.records.some((record) => record.appointment?.appointmentId === currentAppointment.appointmentId), false);
+});
+
 test('clinical records reject duplicate medicines and remain hidden until completed', () => {
   const slot = freeSlot('d2', day(6));
   const appointment = bookAppointment({ slotId: slot.slotId, patientId: 'p3', reason: 'Review', actor: patient('p3') }, NOW).appointment;
@@ -406,6 +430,13 @@ test('walk-in registration, duplicate protection, search, details, and queue sta
   assert.equal(updateQueueStatus({ queueId: created.queueEntry.queueId, status: 'Consulting', actor: receptionist }, NOW).ok, true);
   assert.equal(updateQueueStatus({ queueId: created.queueEntry.queueId, status: 'Completed', actor: receptionist }, NOW).ok, true);
   assert.equal(addWalkInToQueue({ patientId: created.patient.patientId, actor: receptionist }, NOW).code, 'ALREADY_IN_QUEUE');
+  assert.equal(patientDetails(loadData(NOW), created.patient.patientId, doctor('d1')).code, 'UNAUTHORIZED');
+  const receptionistDetails = patientDetails(loadData(NOW), created.patient.patientId, receptionist);
+  assert.equal(receptionistDetails.ok, true);
+  assert.equal(receptionistDetails.patient.patientId, created.patient.patientId);
+  assert.ok(Array.isArray(receptionistDetails.appointments));
+  assert.ok(Array.isArray(receptionistDetails.consultations));
+  assert.ok(Array.isArray(receptionistDetails.prescriptions));
 });
 
 test('full receptionist walk-in registration persists demographics and immediately queues the patient', () => {
@@ -514,13 +545,51 @@ test('patient and doctor pages no longer render ratings or review forms', async 
   assert.doesNotMatch(doctors + directoryPage + profilePage, /ratingInline|doctorRating|reviewsTitle|Patient reviews/);
 });
 
-test('dynamic emergency and handoff actions are delegated from persistent page containers', async () => {
+test('Settings navigation is removed and the patient chart keeps only its focused sections', async () => {
+  const [common, roleGuard, chartPage, chartScript] = await Promise.all([
+    readFile(new URL('../js/ui/common.js', import.meta.url), 'utf8'),
+    readFile(new URL('../js/logic/roleGuard.js', import.meta.url), 'utf8'),
+    readFile(new URL('../patient-record.html', import.meta.url), 'utf8'),
+    readFile(new URL('../js/pages/patient-record.js', import.meta.url), 'utf8'),
+  ]);
+  assert.doesNotMatch(common, /settings\.html|bi-gear|>Settings</);
+  assert.doesNotMatch(roleGuard, /settings:/);
+  assert.doesNotMatch(chartPage, /Appointments and encounters|Clinical history|encounterHistory|clinicalHistory/);
+  assert.match(chartScript, /Patient Information/);
+  assert.match(chartPage, /Doctor Workspace/);
+  assert.match(chartPage, /Previous Prescription/);
+  assert.match(chartScript, /prescriptions\.map/);
+  assert.equal(canAccessPage('patient', 'settings'), false);
+});
+
+test('dynamic emergency actions are delegated from persistent page containers', async () => {
   const [bookingPage, receptionistPage] = await Promise.all([
     readFile(new URL('../js/pages/book.js', import.meta.url), 'utf8'),
     readFile(new URL('../js/pages/receptionist.js', import.meta.url), 'utf8'),
   ]);
   assert.match(bookingPage, /#doctorProfile'\)\.addEventListener\('click'/);
-  assert.match(receptionistPage, /#handoffPreview'\)\.addEventListener\('click'/);
+  assert.match(receptionistPage, /#emergencyAlerts'\)\.addEventListener\('click'/);
+});
+
+test('receptionist desk removes QR check-in and exposes its patient history and doctor navigation', async () => {
+  const [page, script, styles] = await Promise.all([
+    readFile(new URL('../receptionist.html', import.meta.url), 'utf8'),
+    readFile(new URL('../js/pages/receptionist.js', import.meta.url), 'utf8'),
+    readFile(new URL('../css/styles.css', import.meta.url), 'utf8'),
+  ]);
+  assert.doesNotMatch(page + script, /Appointment QR check-in|startScanner|stopScanner|manualHandoffPayload|clinicRegistrationQr|checkInAppointmentByQr/);
+  assert.match(page, /New Patient Registration/);
+  assert.match(page, /Existing Patient Management/);
+  assert.match(page, /id="patientSearchResults" aria-live="polite"><\/div>/);
+  assert.match(page, /id="existingPatientActions" class="d-none"/);
+  assert.ok(page.indexOf('id="doctorManagementNav"') < page.indexOf('id="deskStats"'));
+  assert.match(page, /id="doctorManagement"/);
+  assert.match(script, /patientDetails\(ctxRef\.data, state\.selectedPatientId, ctxRef\.session\)/);
+  assert.match(script, /data-patient-history-toggle/);
+  assert.match(script, /const query = state\.patientSearch\.trim\(\);[\s\S]*const results = query \? searchPatients/);
+  assert.match(script, /No patient found\. You can register a new patient\./);
+  assert.match(script, /emergency-patient-card/);
+  assert.match(styles, /\.emergency-patient-card\s*\{[^}]*background:\s*#fff4f3/s);
 });
 
 test('sample appointments have no duplicate active booking per slot', () => {

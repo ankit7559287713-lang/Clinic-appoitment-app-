@@ -170,6 +170,48 @@ h1, h2, h3, h4, h5, .h1, .h2, .h3, .h4, .h5 { font-weight: 700; letter-spacing: 
 }
 .role-chip .avatar { width: 30px; height: 30px; font-size: .75rem; }
 .role-chip small { color: var(--cb-muted); font-weight: 500; }
+.cb-emergency-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  border: 1px solid #f1b8b4;
+  background: #fde8e7;
+  color: #8f1d16;
+  font-size: .7rem;
+  letter-spacing: .035em;
+  vertical-align: middle;
+}
+.emergency-patient-card {
+  border: 1px solid #e6b2ae !important;
+  border-left: 4px solid #a33a34 !important;
+  background: #fff4f3;
+  color: #302827;
+  box-shadow: 0 4px 14px rgba(83, 28, 24, .08);
+  transition: box-shadow .18s ease, border-color .18s ease;
+}
+.emergency-patient-card:hover {
+  border-color: #d99792 !important;
+  box-shadow: 0 6px 16px rgba(83, 28, 24, .11);
+}
+.emergency-patient-card h1,
+.emergency-patient-card h2,
+.emergency-patient-card h3,
+.emergency-patient-card h4,
+.emergency-patient-card h5,
+.emergency-patient-card h6 { color: #302827; }
+.emergency-patient-card .text-muted { color: #625553 !important; }
+.emergency-patient-card .link-body-emphasis { color: #842d28 !important; }
+.emergency-patient-card .cb-emergency-badge {
+  border-color: #e7b5b1;
+  background: #fde7e5;
+  color: #842d28;
+}
+.emergency-patient-card .status-badge {
+  border: 1px solid #d5dedb;
+  background: #fff;
+  color: #34423e;
+}
+.emergency-patient-card .text-danger { color: #9c302a !important; }
 .icon-btn { width: 44px; height: 44px; padding: 0; border-radius: .7rem; }
 
 /* ---------- cards ---------- */
